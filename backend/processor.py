@@ -41,7 +41,7 @@ class DSPProcessor:
         """
         Chạy YOLO Classification trên ảnh.
         Model trả về xác suất từng class (probs), không phải bounding boxes.
-        Trả về dict {class_name: confidence} cho các class có conf > 5%.
+        Trả về dict {class_name: confidence} cho các class có conf > 2% (hạ threshold để không bỏ sót).
         """
         results = self.model(img)[0]
         detections = {}
@@ -50,7 +50,7 @@ class DSPProcessor:
         if results.probs is not None:
             probs = results.probs.data.cpu().numpy()
             for cls_idx, conf in enumerate(probs):
-                if cls_idx < len(self.classes) and float(conf) > 0.05:
+                if cls_idx < len(self.classes) and float(conf) > 0.02:  # Hạ từ 0.05 → 0.02
                     detections[self.classes[cls_idx]] = float(conf)
         # Fallback cho detection model (nếu sau này đổi model)
         elif results.boxes is not None and results.boxes.data is not None:
@@ -168,13 +168,11 @@ class DSPProcessor:
         W_STRUCT = 40
         try:
             ssim_val = self._compute_ssim(s_gray, r_gray)
-            # Ngưỡng nghiêm ngặt: SSIM < 0.3 = gần 0 điểm
-            if ssim_val < 0.2:
+            # Tuyến tính liên tục: [0.2, 1.0] → [0, 40]
+            if ssim_val <= 0.2:
                 struct_score = 0
-            elif ssim_val < 0.5:
-                struct_score = round(W_STRUCT * (ssim_val - 0.2) / 0.3 * 0.4)  # max 40% of W_STRUCT
             else:
-                struct_score = round(W_STRUCT * ssim_val)
+                struct_score = min(W_STRUCT, round(W_STRUCT * (ssim_val - 0.2) / (1.0 - 0.2)))
 
             scores['structure'] = struct_score
             breakdown_detail['ssim'] = round(ssim_val * 100, 1)
@@ -196,12 +194,21 @@ class DSPProcessor:
         try:
             # Template matching (normalized cross-correlation)
             result = cv2.matchTemplate(s_gray, r_gray, cv2.TM_CCOEFF_NORMED)
-            ncc = float(result[0][0])
+            # FIX: Lấy max value từ result matrix thay vì [0][0]
+            ncc = float(np.nanmax(result)) if result.size > 0 else 0.0
             ncc = max(0.0, ncc)  # clamp to [0, 1]
 
-            # Thêm: so sánh cạnh (edge) để phát hiện khác số liệu
-            s_edges = cv2.Canny(s_gray, 50, 150)
-            r_edges = cv2.Canny(r_gray, 50, 150)
+            # FIX: Dùng Canny threshold động dựa trên median value
+            # Thay vì cứng 50, 150
+            v_student = np.median(s_gray)
+            v_ref = np.median(r_gray)
+            lower_student = int(max(0, (1.0 - 0.33) * v_student))
+            upper_student = int(min(255, (1.0 + 0.33) * v_student))
+            lower_ref = int(max(0, (1.0 - 0.33) * v_ref))
+            upper_ref = int(min(255, (1.0 + 0.33) * v_ref))
+            
+            s_edges = cv2.Canny(s_gray, lower_student, upper_student)
+            r_edges = cv2.Canny(r_gray, lower_ref, upper_ref)
             edge_diff = np.mean(np.abs(s_edges.astype(float) - r_edges.astype(float))) / 255.0
             edge_sim = max(0.0, 1.0 - edge_diff * 2)  # scale: nhạy hơn
 
@@ -210,7 +217,7 @@ class DSPProcessor:
             if pixel_sim < 0.2:
                 pixel_score = 0
             else:
-                pixel_score = round(W_PIXEL * pixel_sim)
+                pixel_score = round(W_PIXEL * (pixel_sim - 0.2) / (1.0 - 0.2))
 
             scores['pixel_match'] = pixel_score
             breakdown_detail['ncc'] = round(ncc * 100, 1)
@@ -242,7 +249,7 @@ class DSPProcessor:
             if avg_hist < 0.3:
                 hist_score = 0
             else:
-                hist_score = round(W_HIST * avg_hist)
+                hist_score = round(W_HIST * (avg_hist - 0.3) / (1.0 - 0.3))
 
             scores['color_distribution'] = hist_score
             breakdown_detail['histogram_similarity'] = round(avg_hist * 100, 1)

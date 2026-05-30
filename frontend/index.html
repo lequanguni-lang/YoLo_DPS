@@ -1,5 +1,6 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="vi">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -8,25 +9,128 @@
     <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
     <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
     <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap"
+        rel="stylesheet">
     <link rel="stylesheet" href="/static/style.css">
     <style>
-        .file-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
-        .file-card { position: relative; border-radius: 16px; overflow: hidden; aspect-ratio: 1; background: rgba(15,23,42,0.6); border: 2px solid rgba(255,255,255,0.05); transition: all 0.3s; }
-        .file-card:hover { border-color: rgba(56,189,248,0.3); }
-        .file-card img { width: 100%; height: 100%; object-fit: cover; }
-        .file-card .remove-btn { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; border-radius: 50%; background: rgba(239,68,68,0.8); color: white; border: none; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 14px; line-height: 1; opacity: 0; transition: opacity 0.2s; }
-        .file-card:hover .remove-btn { opacity: 1; }
-        .file-card .file-idx { position: absolute; bottom: 4px; left: 4px; background: rgba(0,0,0,0.7); color: #38bdf8; font-size: 10px; font-weight: 900; padding: 2px 8px; border-radius: 8px; }
-        .result-card { border-radius: 16px; overflow: hidden; border: 1px solid rgba(255,255,255,0.05); background: rgba(15,23,42,0.4); transition: all 0.3s; }
-        .result-card:hover { border-color: rgba(56,189,248,0.2); transform: translateY(-2px); }
-        .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.7); backdrop-filter: blur(8px); z-index: 50; display: flex; align-items: center; justify-content: center; }
-        .modal-content { background: #1e293b; border: 1px solid rgba(255,255,255,0.1); border-radius: 20px; padding: 32px; max-width: 500px; width: 90%; max-height: 90vh; overflow-y: auto; }
-        .progress-bar { height: 6px; border-radius: 3px; background: rgba(255,255,255,0.05); overflow: hidden; }
-        .progress-fill { height: 100%; border-radius: 3px; background: linear-gradient(90deg, #38bdf8, #818cf8); transition: width 0.5s; }
-        .drop-active { border-color: rgba(56,189,248,0.6) !important; background: rgba(56,189,248,0.05) !important; }
+        .file-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+            gap: 12px;
+        }
+
+        .file-card {
+            position: relative;
+            border-radius: 16px;
+            overflow: hidden;
+            aspect-ratio: 1;
+            background: rgba(15, 23, 42, 0.6);
+            border: 2px solid rgba(255, 255, 255, 0.05);
+            transition: all 0.3s;
+        }
+
+        .file-card:hover {
+            border-color: rgba(56, 189, 248, 0.3);
+        }
+
+        .file-card img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        .file-card .remove-btn {
+            position: absolute;
+            top: 4px;
+            right: 4px;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            background: rgba(239, 68, 68, 0.8);
+            color: white;
+            border: none;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 14px;
+            line-height: 1;
+            opacity: 0;
+            transition: opacity 0.2s;
+        }
+
+        .file-card:hover .remove-btn {
+            opacity: 1;
+        }
+
+        .file-card .file-idx {
+            position: absolute;
+            bottom: 4px;
+            left: 4px;
+            background: rgba(0, 0, 0, 0.7);
+            color: #38bdf8;
+            font-size: 10px;
+            font-weight: 900;
+            padding: 2px 8px;
+            border-radius: 8px;
+        }
+
+        .result-card {
+            border-radius: 16px;
+            overflow: hidden;
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            background: rgba(15, 23, 42, 0.4);
+            transition: all 0.3s;
+        }
+
+        .result-card:hover {
+            border-color: rgba(56, 189, 248, 0.2);
+            transform: translateY(-2px);
+        }
+
+        .modal-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.7);
+            backdrop-filter: blur(8px);
+            z-index: 50;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .modal-content {
+            background: #1e293b;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 20px;
+            padding: 32px;
+            max-width: 500px;
+            width: 90%;
+            max-height: 90vh;
+            overflow-y: auto;
+        }
+
+        .progress-bar {
+            height: 6px;
+            border-radius: 3px;
+            background: rgba(255, 255, 255, 0.05);
+            overflow: hidden;
+        }
+
+        .progress-fill {
+            height: 100%;
+            border-radius: 3px;
+            background: linear-gradient(90deg, #38bdf8, #818cf8);
+            transition: width 0.5s;
+        }
+
+        .drop-active {
+            border-color: rgba(56, 189, 248, 0.6) !important;
+            background: rgba(56, 189, 248, 0.05) !important;
+        }
     </style>
 </head>
+
 <body class="bg-[#0F172A] text-slate-200">
     <div id="root"></div>
     <script type="text/babel">
@@ -34,6 +138,31 @@
         const API = window.location.origin;
         const getToken = () => localStorage.getItem('dsp_token');
         const authHeaders = () => ({ 'Authorization': `Bearer ${getToken()}` });
+
+        // Helper: Fetch JSON an toàn — tránh lỗi "Unexpected end of JSON input"
+        async function fetchJson(url, options = {}) {
+            try {
+                const res = await fetch(url, options);
+                if (!res.ok) {
+                    let errorMessage = `Lỗi ${res.status}: ${res.statusText}`;
+                    try {
+                        const errorData = await res.json();
+                        errorMessage = errorData.detail || errorMessage;
+                    } catch (e) {
+                        if (res.status === 401) errorMessage = "Phiên đăng nhập hết hạn.";
+                        if (res.status === 502 || res.status === 504) errorMessage = "Server (Render) quá tải hoặc timeout.";
+                    }
+                    throw new Error(errorMessage);
+                }
+                if (res.status === 204) return null;
+                const text = await res.text();
+                if (!text) return null;
+                return JSON.parse(text);
+            } catch (err) {
+                if (err.message === 'Failed to fetch') throw new Error("Không thể kết nối tới server.");
+                throw err;
+            }
+        }
 
         /* ── Score Ring ──────────────────────────────────────────── */
         function ScoreRing({ score, max = 100, size = 120 }) {
@@ -43,12 +172,12 @@
             return (
                 <div className="flex flex-col items-center">
                     <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
-                        <circle cx={size/2} cy={size/2} r={r} fill="none" stroke="rgba(255,255,255,0.05)" strokeWidth="10" />
-                        <circle cx={size/2} cy={size/2} r={r} fill="none" stroke={color} strokeWidth="10"
-                            strokeDasharray={`${dash} ${circ}`} strokeLinecap="round" transform={`rotate(-90 ${size/2} ${size/2})`}
+                        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgba(255,255,255,0.05)" strokeWidth="10" />
+                        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth="10"
+                            strokeDasharray={`${dash} ${circ}`} strokeLinecap="round" transform={`rotate(-90 ${size / 2} ${size / 2})`}
                             style={{ transition: 'stroke-dasharray 1s ease' }} />
-                        <text x={size/2} y={size/2 - 4} textAnchor="middle" fill={color} fontSize="22" fontWeight="900">{score}</text>
-                        <text x={size/2} y={size/2 + 14} textAnchor="middle" fill="#64748b" fontSize="9" fontWeight="700">/ {max}</text>
+                        <text x={size / 2} y={size / 2 - 4} textAnchor="middle" fill={color} fontSize="22" fontWeight="900">{score}</text>
+                        <text x={size / 2} y={size / 2 + 14} textAnchor="middle" fill="#64748b" fontSize="9" fontWeight="700">/ {max}</text>
                     </svg>
                     <p className="text-[10px] font-black uppercase tracking-widest mt-1" style={{ color }}>{label}</p>
                 </div>
@@ -84,12 +213,11 @@
                 if (!form.name.trim()) { setMsg({ type: 'err', text: 'Họ tên không được để trống' }); return; }
                 setSaving(true); setMsg(null);
                 try {
-                    const res = await fetch(`${API}/auth/update-profile`, {
+                    await fetchJson(`${API}/auth/update-profile`, {
                         method: 'POST',
                         headers: { ...authHeaders(), 'Content-Type': 'application/json' },
                         body: JSON.stringify(form)
                     });
-                    if (!res.ok) { const e = await res.json(); throw new Error(e.detail || 'Lỗi'); }
                     setMsg({ type: 'ok', text: 'Cập nhật thành công!' });
                     onSaved && onSaved(form);
                 } catch (err) {
@@ -113,17 +241,17 @@
                             </div>
                             <div>
                                 <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1 block">Họ và tên <span className="text-rose-400">*</span></label>
-                                <input value={form.name} onChange={e => setForm({...form, name: e.target.value})}
+                                <input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })}
                                     className="w-full px-4 py-3 bg-slate-800 border border-white/10 rounded-xl focus:border-sky-500 focus:outline-none transition-colors" placeholder="Nhập họ tên" />
                             </div>
                             <div>
                                 <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1 block">Email</label>
-                                <input value={form.email} onChange={e => setForm({...form, email: e.target.value})} type="email"
+                                <input value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} type="email"
                                     className="w-full px-4 py-3 bg-slate-800 border border-white/10 rounded-xl focus:border-sky-500 focus:outline-none transition-colors" placeholder="Email sinh viên" />
                             </div>
                             <div>
                                 <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1 block">Lớp</label>
-                                <select value={form.class_name} onChange={e => setForm({...form, class_name: e.target.value})}
+                                <select value={form.class_name} onChange={e => setForm({ ...form, class_name: e.target.value })}
                                     className="w-full px-4 py-3 bg-slate-800 border border-white/10 rounded-xl focus:border-sky-500 focus:outline-none transition-colors">
                                     <option value="">-- Chọn lớp --</option>
                                     {classes.map(c => <option key={c.id} value={c.name}>{c.name}</option>)}
@@ -215,23 +343,25 @@
 
         /* ── Main App ─────────────────────────────────────────────── */
         function App() {
-            const [user, setUser]               = useState(null);
-            const [authLoading, setAuthLoading]  = useState(true);
-            const [classes, setClasses]          = useState([]);
+            const [user, setUser] = useState(null);
+            const [authLoading, setAuthLoading] = useState(true);
+            const [classes, setClasses] = useState([]);
             const [selectedClass, setSelectedClass] = useState(null);
 
             // Multi-file upload
-            const [files, setFiles]               = useState([]);
-            const [loading, setLoading]           = useState(false);
+            const [files, setFiles] = useState([]);
+            const [loading, setLoading] = useState(false);
             const [batchResults, setBatchResults] = useState(null);
-            const [progress, setProgress]         = useState(0);
-            const [error, setError]               = useState(null);
-            const [dragOver, setDragOver]         = useState(false);
+            const [matrixResults, setMatrixResults] = useState(null); // NEW: kết quả ma trận N×M
+            const [expandedItem, setExpandedItem] = useState(null);   // ảnh SV nào đang mở bảng so sánh
+            const [progress, setProgress] = useState(0);
+            const [error, setError] = useState(null);
+            const [dragOver, setDragOver] = useState(false);
 
-            const [history, setHistory]           = useState([]);
+            const [history, setHistory] = useState([]);
             const [selectedHistoryIds, setSelectedHistoryIds] = useState([]);
             const [historyDetail, setHistoryDetail] = useState(null);
-            const [showProfile, setShowProfile]   = useState(false);
+            const [showProfile, setShowProfile] = useState(false);
             const [showEditProfile, setShowEditProfile] = useState(false);
             const [showResultDetail, setShowResultDetail] = useState(null);
 
@@ -242,8 +372,7 @@
             useEffect(() => {
                 const token = getToken();
                 if (!token) { window.location.href = '/login'; return; }
-                fetch(`${API}/auth/me`, { headers: authHeaders() })
-                    .then(r => { if (!r.ok) throw new Error(); return r.json(); })
+                fetchJson(`${API}/auth/me`, { headers: authHeaders() })
                     .then(u => { setUser(u); setAuthLoading(false); })
                     .catch(() => { localStorage.clear(); window.location.href = '/login'; });
             }, []);
@@ -251,9 +380,9 @@
             // Load classes & history
             useEffect(() => {
                 if (!user) return;
-                fetch(`${API}/classes`).then(r => r.json()).then(setClasses).catch(() => {});
-                fetch(`${API}/student/submissions`, { headers: authHeaders() })
-                    .then(r => r.json()).then(setHistory).catch(() => {});
+                fetchJson(`${API}/classes`).then(d => setClasses(d || [])).catch(() => { });
+                fetchJson(`${API}/student/submissions`, { headers: authHeaders() })
+                    .then(d => setHistory(d || [])).catch(() => { });
             }, [user]);
 
             const handleLogout = () => {
@@ -296,11 +425,16 @@
                 setError(null);
             };
 
-            const canGrade = files.length > 0 && selectedClass?.reference_image_url && !loading;
+            // Danh sách ảnh chuẩn của lớp (hỗ trợ cả schema cũ + mới)
+            const classRefs = (selectedClass?.reference_images && selectedClass.reference_images.length)
+                ? selectedClass.reference_images
+                : (selectedClass?.reference_image_url ? [{ name: 'Ảnh chuẩn', url: selectedClass.reference_image_url }] : []);
+
+            const canGrade = files.length > 0 && classRefs.length > 0 && !loading;
 
             const handleBatchGrade = async () => {
                 if (!canGrade) return;
-                setLoading(true); setBatchResults(null); setError(null); setProgress(10);
+                setLoading(true); setBatchResults(null); setMatrixResults(null); setError(null); setProgress(10);
 
                 const fd = new FormData();
                 files.forEach(f => fd.append('student_files', f.file));
@@ -308,18 +442,19 @@
 
                 try {
                     setProgress(30);
-                    const res = await fetch(`${API}/grade-batch`, {
+                    // Dùng /grade-matrix nếu lớp có >1 ảnh chuẩn, ngược lại dùng /grade-batch (tương thích cũ)
+                    const useMatrix = classRefs.length > 1;
+                    const endpoint = useMatrix ? '/grade-matrix' : '/grade-batch';
+                    const data = await fetchJson(`${API}${endpoint}`, {
                         method: 'POST', body: fd,
                         headers: { 'Authorization': `Bearer ${getToken()}` }
                     });
                     setProgress(80);
-                    if (!res.ok) { const e = await res.json(); throw new Error(e.detail || 'Lỗi server'); }
-                    const data = await res.json();
-                    setBatchResults(data);
+                    if (useMatrix) setMatrixResults(data); else setBatchResults(data);
                     setProgress(100);
                     // Reload history
-                    fetch(`${API}/student/submissions`, { headers: authHeaders() })
-                        .then(r => r.json()).then(setHistory).catch(() => {});
+                    fetchJson(`${API}/student/submissions`, { headers: authHeaders() })
+                        .then(d => setHistory(d || [])).catch(() => { });
                 } catch (err) { setError(err.message); }
                 finally { setLoading(false); setTimeout(() => setProgress(0), 1500); }
             };
@@ -329,7 +464,7 @@
                 if (selectedHistoryIds.length === 0) return;
                 if (!confirm(`Xóa ${selectedHistoryIds.length} bài nộp?`)) return;
                 try {
-                    await fetch(`${API}/student/submissions`, {
+                    await fetchJson(`${API}/student/submissions`, {
                         method: 'DELETE',
                         headers: { ...authHeaders(), 'Content-Type': 'application/json' },
                         body: JSON.stringify({ ids: selectedHistoryIds })
@@ -342,9 +477,7 @@
             // Xem chi tiết bài nộp
             const handleViewHistory = async (sub) => {
                 try {
-                    const res = await fetch(`${API}/student/submissions/${sub.id}`, { headers: authHeaders() });
-                    if (!res.ok) throw new Error('Không tìm thấy');
-                    const data = await res.json();
+                    const data = await fetchJson(`${API}/student/submissions/${sub.id}`, { headers: authHeaders() });
                     setHistoryDetail(data);
                 } catch (err) {
                     setHistoryDetail(sub); // fallback: dùng data có sẵn
@@ -354,8 +487,8 @@
             const handleProfileSaved = (formData) => {
                 setUser(prev => ({ ...prev, ...formData }));
                 setTimeout(() => {
-                    fetch(`${API}/auth/me`, { headers: authHeaders() })
-                        .then(r => r.json()).then(setUser).catch(() => {});
+                    fetchJson(`${API}/auth/me`, { headers: authHeaders() })
+                        .then(setUser).catch(() => { });
                 }, 500);
             };
 
@@ -472,7 +605,7 @@
                                                     <p className="font-semibold text-slate-200 text-xs">{h.class_name || 'N/A'}</p>
                                                     <p className="text-[10px] text-slate-500">{h.timestamp ? new Date(h.timestamp).toLocaleString('vi-VN') : '—'}</p>
                                                 </div>
-                                                <span className={`text-lg font-black ${(h.score||0) >= 75 ? 'text-emerald-400' : (h.score||0) >= 50 ? 'text-yellow-400' : 'text-rose-400'}`}>{h.score || 0}</span>
+                                                <span className={`text-lg font-black ${(h.score || 0) >= 75 ? 'text-emerald-400' : (h.score || 0) >= 50 ? 'text-yellow-400' : 'text-rose-400'}`}>{h.score || 0}</span>
                                             </div>
                                         ))}
                                     </div>
@@ -499,11 +632,25 @@
                                             </div>
                                             <span className="px-3 py-1 rounded-full text-[10px] bg-sky-500/10 text-sky-400 font-bold uppercase tracking-wider">Đang chọn</span>
                                         </div>
-                                        {selectedClass.reference_image_url ? (
+                                        {classRefs.length > 0 ? (
                                             <div>
-                                                <p className="text-xs font-black uppercase tracking-widest text-slate-500 mb-3">Ảnh chuẩn của thầy</p>
-                                                <img src={selectedClass.reference_image_url} alt="Reference"
-                                                    className="max-h-48 rounded-2xl border border-indigo-500/20 object-contain bg-slate-950" />
+                                                <p className="text-xs font-black uppercase tracking-widest text-slate-500 mb-3">
+                                                    Ảnh chuẩn của thầy ({classRefs.length})
+                                                </p>
+                                                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+                                                    {classRefs.map((r, i) => (
+                                                        <div key={i} className="relative">
+                                                            <img src={r.url} alt={r.name || `Ảnh chuẩn ${i + 1}`}
+                                                                className="w-full h-24 object-cover rounded-xl border border-indigo-500/20 bg-slate-950" />
+                                                            <span className="absolute top-1 left-1 px-1.5 py-0.5 bg-black/70 text-emerald-300 text-[10px] font-black rounded">#{i + 1}</span>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                                {classRefs.length > 1 && (
+                                                    <p className="text-[10px] text-indigo-300/80 mt-2">
+                                                        💡 Mỗi ảnh bài thi của bạn sẽ được so với <b>tất cả {classRefs.length} ảnh chuẩn</b>; điểm cuối lấy <b>khớp tốt nhất</b>.
+                                                    </p>
+                                                )}
                                             </div>
                                         ) : (
                                             <p className="text-sm text-amber-400">⚠️ Lớp này chưa có ảnh chuẩn. Liên hệ giảng viên.</p>
@@ -511,7 +658,7 @@
                                     </div>
 
                                     {/* Multi-file Upload Area */}
-                                    {selectedClass.reference_image_url && (
+                                    {classRefs.length > 0 && (
                                         <div className="glass card">
                                             <div className="flex justify-between items-center mb-4">
                                                 <h2 className="text-sm font-black uppercase tracking-widest text-slate-400 flex items-center gap-2">
@@ -573,14 +720,15 @@
                                     )}
 
                                     {/* Nút chấm tất cả */}
-                                    {files.length > 0 && selectedClass.reference_image_url && (
+                                    {files.length > 0 && classRefs.length > 0 && (
                                         <div className="glass card">
                                             <div className="flex flex-col sm:flex-row items-center gap-4">
                                                 <div className="flex items-center gap-2 text-xs text-slate-400 flex-1 flex-wrap">
                                                     <span className="text-emerald-400 font-bold">✓</span>
-                                                    <span className="text-sky-300 font-bold">{files.length} ảnh</span>
-                                                    <span className="text-slate-600">sẽ được so sánh với ảnh chuẩn lớp</span>
-                                                    <span className="text-indigo-300 font-medium">{selectedClass.name}</span>
+                                                    <span className="text-sky-300 font-bold">{files.length} ảnh bài thi</span>
+                                                    <span className="text-slate-600">×</span>
+                                                    <span className="text-indigo-300 font-bold">{classRefs.length} ảnh chuẩn</span>
+                                                    <span className="text-slate-600">= {files.length * classRefs.length} lượt so sánh</span>
                                                 </div>
                                                 <button onClick={handleBatchGrade} disabled={!canGrade}
                                                     className="btn-primary min-w-[230px] justify-center disabled:opacity-40">
@@ -606,7 +754,188 @@
                                         </div>
                                     )}
 
-                                    {/* ═══ Batch Results ═══ */}
+                                    {/* ═══ Matrix Results (N bài SV × M ảnh chuẩn) ═══ */}
+                                    {matrixResults && (
+                                        <div className="space-y-6 animate-fade-in">
+                                            {/* Summary */}
+                                            <div className="glass card">
+                                                <h2 className="text-lg font-black mb-4 flex items-center gap-2">
+                                                    🎯 Kết quả chấm ma trận
+                                                    <span className="text-[10px] px-2 py-0.5 bg-indigo-500/20 text-indigo-300 rounded-full uppercase tracking-wider">Best-Match</span>
+                                                </h2>
+                                                <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
+                                                    <div className="p-4 bg-slate-800/50 rounded-xl text-center border border-white/5">
+                                                        <p className="text-2xl font-black text-sky-400">{matrixResults.total_students}</p>
+                                                        <p className="text-[10px] text-slate-500 uppercase font-bold mt-1">Bài thi nộp</p>
+                                                    </div>
+                                                    <div className="p-4 bg-slate-800/50 rounded-xl text-center border border-white/5">
+                                                        <p className="text-2xl font-black text-indigo-400">{matrixResults.total_references}</p>
+                                                        <p className="text-[10px] text-slate-500 uppercase font-bold mt-1">Ảnh chuẩn</p>
+                                                    </div>
+                                                    <div className="p-4 bg-slate-800/50 rounded-xl text-center border border-white/5">
+                                                        <p className="text-2xl font-black text-purple-400">{matrixResults.total_students * matrixResults.total_references}</p>
+                                                        <p className="text-[10px] text-slate-500 uppercase font-bold mt-1">Lượt so sánh</p>
+                                                    </div>
+                                                    <div className="p-4 bg-slate-800/50 rounded-xl text-center border border-white/5">
+                                                        <p className={`text-2xl font-black ${matrixResults.avg_score >= 75 ? 'text-emerald-400' : matrixResults.avg_score >= 50 ? 'text-yellow-400' : 'text-rose-400'}`}>{matrixResults.avg_score}</p>
+                                                        <p className="text-[10px] text-slate-500 uppercase font-bold mt-1">Điểm TB</p>
+                                                    </div>
+                                                </div>
+                                                {matrixResults.warnings && matrixResults.warnings.length > 0 && (
+                                                    <div className="space-y-1">
+                                                        {matrixResults.warnings.map((w, i) => (
+                                                            <div key={i} className="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/20 px-3 py-2 rounded-lg">{w}</div>
+                                                        ))}
+                                                    </div>
+                                                )}
+                                            </div>
+
+                                            {/* Matrix table — overview */}
+                                            <div className="glass card overflow-x-auto">
+                                                <h3 className="text-sm font-black uppercase tracking-widest text-slate-400 mb-3">📋 Bảng điểm tổng hợp (N×M)</h3>
+                                                <table className="w-full text-xs">
+                                                    <thead>
+                                                        <tr className="text-left border-b border-white/10">
+                                                            <th className="py-2 px-2 text-slate-400 font-bold">#</th>
+                                                            <th className="py-2 px-2 text-slate-400 font-bold">Bài thi</th>
+                                                            {matrixResults.references.map(ref => (
+                                                                <th key={ref.index} className="py-2 px-2 text-center text-indigo-300 font-bold">
+                                                                    Chuẩn #{ref.index + 1}
+                                                                </th>
+                                                            ))}
+                                                            <th className="py-2 px-2 text-center text-emerald-300 font-bold">Best</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody>
+                                                        {matrixResults.items.map((it, idx) => (
+                                                            <tr key={idx} className="border-b border-white/5 hover:bg-slate-800/40">
+                                                                <td className="py-2 px-2 text-slate-500 font-bold">{idx + 1}</td>
+                                                                <td className="py-2 px-2">
+                                                                    {it.status === 'ok' ? (
+                                                                        <div className="flex items-center gap-2">
+                                                                            <img src={it.student_image_url} className="w-10 h-10 object-cover rounded border border-white/10" />
+                                                                            <span className="text-slate-300 truncate max-w-[150px]" title={it.filename}>{it.filename}</span>
+                                                                        </div>
+                                                                    ) : (
+                                                                        <span className="text-rose-400">❌ {it.filename}</span>
+                                                                    )}
+                                                                </td>
+                                                                {it.status === 'ok' ? (
+                                                                    matrixResults.references.map(ref => {
+                                                                        const c = it.comparisons.find(x => x.ref_index === ref.index);
+                                                                        const sc = c?.score ?? 0;
+                                                                        const isBest = it.best_match && it.best_match.ref_index === ref.index;
+                                                                        const colorCls = sc >= 75 ? 'text-emerald-400' : sc >= 50 ? 'text-yellow-400' : 'text-rose-400';
+                                                                        return (
+                                                                            <td key={ref.index} className={`py-2 px-2 text-center font-black ${colorCls} ${isBest ? 'bg-emerald-500/10 ring-1 ring-emerald-400/40 rounded' : ''}`}>
+                                                                                {sc}
+                                                                            </td>
+                                                                        );
+                                                                    })
+                                                                ) : (
+                                                                    <td colSpan={matrixResults.references.length} className="py-2 px-2 text-center text-rose-400/70 italic">{it.error}</td>
+                                                                )}
+                                                                <td className="py-2 px-2 text-center">
+                                                                    {it.best_match ? (
+                                                                        <span className="px-2 py-1 rounded bg-emerald-500/20 text-emerald-300 font-black">
+                                                                            #{it.best_match.ref_index + 1} → {it.best_match.score}đ
+                                                                        </span>
+                                                                    ) : <span className="text-slate-600">—</span>}
+                                                                </td>
+                                                            </tr>
+                                                        ))}
+                                                    </tbody>
+                                                </table>
+                                                <p className="text-[10px] text-slate-500 mt-3">💡 Ô đậm khung xanh = ảnh chuẩn khớp tốt nhất (best-match) cho bài đó.</p>
+                                            </div>
+
+                                            {/* Per-student detail cards */}
+                                            <div className="space-y-4">
+                                                {matrixResults.items.filter(it => it.status === 'ok').map((it, idx) => {
+                                                    const isOpen = expandedItem === idx;
+                                                    const best = it.best_match;
+                                                    return (
+                                                        <div key={idx} className="glass card border border-white/5">
+                                                            <div className="flex items-center gap-4 cursor-pointer" onClick={() => setExpandedItem(isOpen ? null : idx)}>
+                                                                <img src={it.student_image_url} className="w-20 h-20 object-cover rounded-xl border border-white/10" />
+                                                                <div className="flex-1">
+                                                                    <p className="text-sm font-bold text-slate-200 truncate">📄 {it.filename}</p>
+                                                                    {best ? (
+                                                                        <p className="text-xs text-slate-400 mt-1">
+                                                                            Khớp nhất với <span className="text-emerald-300 font-bold">{best.ref_name}</span>
+                                                                            {' '}— SSIM: <span className="text-sky-300">{best.breakdown?.structure || 0}/40</span>
+                                                                            {' '}· Pixel: <span className="text-indigo-300">{best.breakdown?.pixel_match || 0}/30</span>
+                                                                            {' '}· Màu: <span className="text-emerald-300">{best.breakdown?.color_distribution || 0}/30</span>
+                                                                        </p>
+                                                                    ) : <p className="text-xs text-rose-400 mt-1">Không xác định được kết quả</p>}
+                                                                    {it.anti_cheating?.is_duplicate && (
+                                                                        <p className="text-[10px] mt-1 text-rose-300 font-bold">⚠️ Phát hiện ảnh {it.anti_cheating.duplicate_type === 'exact' ? 'GIỐNG HỆT' : 'TƯƠNG TỰ'} bài khác</p>
+                                                                    )}
+                                                                </div>
+                                                                <div className="text-right">
+                                                                    <p className={`text-3xl font-black ${best?.score >= 75 ? 'text-emerald-400' : best?.score >= 50 ? 'text-yellow-400' : 'text-rose-400'}`}>
+                                                                        {best?.score ?? 0}
+                                                                    </p>
+                                                                    <p className="text-[10px] text-slate-500 uppercase">{isOpen ? '▲ Thu gọn' : '▼ Chi tiết'}</p>
+                                                                </div>
+                                                            </div>
+
+                                                            {isOpen && (
+                                                                <div className="mt-4 pt-4 border-t border-white/5 animate-fade-in">
+                                                                    <p className="text-[11px] font-bold uppercase tracking-widest text-slate-400 mb-3">
+                                                                        🔍 So sánh chi tiết với từng ảnh chuẩn ({it.comparisons.length})
+                                                                    </p>
+                                                                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                                                                        {it.comparisons.map(c => {
+                                                                            const isBest = best && c.ref_index === best.ref_index;
+                                                                            const sc = c.score || 0;
+                                                                            const sColor = sc >= 75 ? 'text-emerald-400' : sc >= 50 ? 'text-yellow-400' : 'text-rose-400';
+                                                                            return (
+                                                                                <div key={c.ref_index} className={`p-3 rounded-xl border ${isBest ? 'border-emerald-400/40 bg-emerald-500/5' : 'border-white/5 bg-slate-800/30'}`}>
+                                                                                    <div className="flex items-center justify-between mb-2">
+                                                                                        <span className="text-[10px] font-black text-indigo-300">CHUẨN #{c.ref_index + 1}</span>
+                                                                                        {isBest && <span className="text-[9px] px-1.5 py-0.5 bg-emerald-500/20 text-emerald-300 rounded font-black">BEST</span>}
+                                                                                    </div>
+                                                                                    {c.ref_url && <img src={c.ref_url} className="w-full h-20 object-cover rounded mb-2 border border-white/5" />}
+                                                                                    <p className="text-[10px] text-slate-400 truncate mb-2" title={c.ref_name}>{c.ref_name}</p>
+                                                                                    <div className="flex items-baseline justify-between mb-2">
+                                                                                        <span className="text-[10px] text-slate-500 uppercase">Điểm</span>
+                                                                                        <span className={`text-2xl font-black ${sColor}`}>{sc}</span>
+                                                                                    </div>
+                                                                                    {c.breakdown && (
+                                                                                        <div className="grid grid-cols-3 gap-1 text-center">
+                                                                                            <div className="bg-slate-900/60 rounded py-1">
+                                                                                                <p className="text-[8px] text-slate-500 uppercase">SSIM</p>
+                                                                                                <p className="text-[11px] font-black text-sky-400">{c.breakdown.structure || 0}<span className="text-slate-600 text-[9px]">/40</span></p>
+                                                                                            </div>
+                                                                                            <div className="bg-slate-900/60 rounded py-1">
+                                                                                                <p className="text-[8px] text-slate-500 uppercase">Pixel</p>
+                                                                                                <p className="text-[11px] font-black text-indigo-400">{c.breakdown.pixel_match || 0}<span className="text-slate-600 text-[9px]">/30</span></p>
+                                                                                            </div>
+                                                                                            <div className="bg-slate-900/60 rounded py-1">
+                                                                                                <p className="text-[8px] text-slate-500 uppercase">Màu</p>
+                                                                                                <p className="text-[11px] font-black text-emerald-400">{c.breakdown.color_distribution || 0}<span className="text-slate-600 text-[9px]">/30</span></p>
+                                                                                            </div>
+                                                                                        </div>
+                                                                                    )}
+                                                                                    {c.feedback && (
+                                                                                        <p className="text-[10px] text-slate-400 mt-2 line-clamp-3">{c.feedback}</p>
+                                                                                    )}
+                                                                                    {c.error && <p className="text-[10px] text-rose-400 mt-2">⚠️ {c.error}</p>}
+                                                                                </div>
+                                                                            );
+                                                                        })}
+                                                                    </div>
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    {/* ═══ Batch Results (legacy: chỉ 1 ảnh chuẩn) ═══ */}
                                     {batchResults && (
                                         <div className="space-y-6 animate-fade-in">
                                             {/* Summary Cards */}
@@ -767,4 +1096,5 @@
         ReactDOM.createRoot(document.getElementById('root')).render(<App />);
     </script>
 </body>
+
 </html>

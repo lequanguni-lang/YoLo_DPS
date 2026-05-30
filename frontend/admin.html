@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="vi">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -9,14 +10,29 @@
     <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
     <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap"
+        rel="stylesheet">
     <link rel="stylesheet" href="/static/style.css">
     <style>
-        .tab-active { background: rgba(56,189,248,0.15); color: #38bdf8; border-color: rgba(56,189,248,0.4); }
-        .tab-inactive { background: transparent; color: #64748b; border-color: transparent; }
-        .modal-backdrop { backdrop-filter: blur(8px); background: rgba(0,0,0,0.7); }
+        .tab-active {
+            background: rgba(56, 189, 248, 0.15);
+            color: #38bdf8;
+            border-color: rgba(56, 189, 248, 0.4);
+        }
+
+        .tab-inactive {
+            background: transparent;
+            color: #64748b;
+            border-color: transparent;
+        }
+
+        .modal-backdrop {
+            backdrop-filter: blur(8px);
+            background: rgba(0, 0, 0, 0.7);
+        }
     </style>
 </head>
+
 <body class="bg-[#0F172A] text-slate-200">
     <div id="root"></div>
     <script type="text/babel">
@@ -25,6 +41,32 @@
         const getToken = () => localStorage.getItem('dsp_token');
         const authHeaders = () => ({ 'Authorization': `Bearer ${getToken()}`, 'Content-Type': 'application/json' });
         const authHeadersNoJSON = () => ({ 'Authorization': `Bearer ${getToken()}` });
+
+        // Helper: Fetch JSON an toàn — tránh lỗi "Unexpected end of JSON input"
+        async function fetchJson(url, options = {}) {
+            try {
+                const res = await fetch(url, options);
+                if (!res.ok) {
+                    let errorMessage = `Lỗi ${res.status}: ${res.statusText}`;
+                    try {
+                        const errorData = await res.json();
+                        errorMessage = errorData.detail || errorMessage;
+                    } catch (e) {
+                        if (res.status === 401) errorMessage = "Phiên đăng nhập hết hạn.";
+                        if (res.status === 502 || res.status === 504) errorMessage = "Server (Render) quá tải hoặc timeout.";
+                    }
+                    throw new Error(errorMessage);
+                }
+                if (res.status === 204) return null;
+                const text = await res.text();
+                if (!text) return null;
+                return JSON.parse(text);
+            } catch (err) {
+                if (err.message === 'Failed to fetch') throw new Error("Không thể kết nối tới server.");
+                throw err;
+            }
+        }
+
         const scoreBg = s => s >= 75 ? 'bg-emerald-500/10 text-emerald-400' : s >= 50 ? 'bg-yellow-500/10 text-yellow-400' : 'bg-rose-500/10 text-rose-400';
 
         /* ── Tab Quản lý Lớp ─────────────────────────────────────── */
@@ -37,29 +79,49 @@
             const [uploadingId, setUploadingId] = useState(null);
             const fileInputRef = useRef(null);
 
-            const load = () => fetch(`${API}/classes`).then(r=>r.json()).then(setClasses).catch(()=>{});
+            const load = () => fetchJson(`${API}/classes`).then(d => setClasses(d || [])).catch(() => { });
             useEffect(() => { load(); }, []);
 
             const handleCreate = async (e) => {
                 e.preventDefault(); setLoading(true);
-                await fetch(`${API}/admin/classes`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ name, description: desc }) });
-                setName(''); setDesc(''); setShowForm(false); setLoading(false); load();
+                try {
+                    await fetchJson(`${API}/admin/classes`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ name, description: desc }) });
+                    setName(''); setDesc(''); setShowForm(false); load();
+                } catch (err) { alert(err.message); }
+                finally { setLoading(false); }
             };
 
             const handleDelete = async (id, n) => {
                 if (!confirm(`Xóa lớp "${n}"?`)) return;
-                await fetch(`${API}/admin/classes/${id}`, { method: 'DELETE', headers: authHeadersNoJSON() });
-                load();
+                try {
+                    await fetchJson(`${API}/admin/classes/${id}`, { method: 'DELETE', headers: authHeadersNoJSON() });
+                    load();
+                } catch (err) { alert(err.message); }
             };
 
-            const handleUploadRef = async (classId, file) => {
+            const handleUploadRef = async (classId, files) => {
+                if (!files || files.length === 0) return;
                 setUploadingId(classId);
                 const fd = new FormData();
-                fd.append('reference_file', file);
-                await fetch(`${API}/admin/classes/${classId}/reference`, {
-                    method: 'POST', headers: authHeadersNoJSON(), body: fd
-                });
-                setUploadingId(null); load();
+                for (const f of files) fd.append('reference_files', f);
+                fd.append('replace', 'false');
+                try {
+                    await fetchJson(`${API}/admin/classes/${classId}/reference`, {
+                        method: 'POST', headers: authHeadersNoJSON(), body: fd
+                    });
+                    load();
+                } catch (err) { alert(err.message); }
+                finally { setUploadingId(null); }
+            };
+
+            const handleDeleteRef = async (classId, refIndex, refName) => {
+                if (!confirm(`Xóa ảnh chuẩn "${refName || '#' + (refIndex + 1)}"?`)) return;
+                try {
+                    await fetchJson(`${API}/admin/classes/${classId}/reference/${refIndex}`, {
+                        method: 'DELETE', headers: authHeadersNoJSON()
+                    });
+                    load();
+                } catch (err) { alert(err.message); }
             };
 
             return (
@@ -73,12 +135,12 @@
                     </div>
                     {showForm && (
                         <form onSubmit={handleCreate} className="glass card border border-sky-500/20 space-y-3 animate-fade-in">
-                            <input value={name} onChange={e=>setName(e.target.value)} placeholder="Tên lớp (VD: Robot_Nhom01)" required
+                            <input value={name} onChange={e => setName(e.target.value)} placeholder="Tên lớp (VD: Robot_Nhom01)" required
                                 className="w-full bg-slate-800 border border-white/10 rounded-xl px-4 py-2 text-sm" />
-                            <input value={desc} onChange={e=>setDesc(e.target.value)} placeholder="Mô tả (tùy chọn)"
+                            <input value={desc} onChange={e => setDesc(e.target.value)} placeholder="Mô tả (tùy chọn)"
                                 className="w-full bg-slate-800 border border-white/10 rounded-xl px-4 py-2 text-sm" />
                             <button type="submit" disabled={loading}
-                                className="px-6 py-2 rounded-xl text-sm font-bold text-white" style={{background:'linear-gradient(135deg,#38bdf8,#818cf8)'}}>
+                                className="px-6 py-2 rounded-xl text-sm font-bold text-white" style={{ background: 'linear-gradient(135deg,#38bdf8,#818cf8)' }}>
                                 {loading ? '⏳...' : '✅ Tạo lớp'}
                             </button>
                         </form>
@@ -96,22 +158,42 @@
                                         <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
                                     </button>
                                 </div>
-                                {/* Ảnh chuẩn */}
-                                {c.reference_image_url ? (
-                                    <div>
-                                        <p className="text-[10px] text-emerald-400 font-bold uppercase mb-1">✅ Ảnh chuẩn</p>
-                                        <img src={c.reference_image_url} alt="ref" className="w-full max-h-32 object-contain rounded-xl border border-white/5 bg-slate-950" />
-                                    </div>
-                                ) : (
-                                    <p className="text-xs text-amber-400">⚠️ Chưa có ảnh chuẩn</p>
-                                )}
+                                {(() => {
+                                    const refs = (c.reference_images && c.reference_images.length)
+                                        ? c.reference_images
+                                        : (c.reference_image_url ? [{ name: 'Ảnh chuẩn', url: c.reference_image_url }] : []);
+                                    return refs.length > 0 ? (
+                                        <div>
+                                            <p className="text-[10px] text-emerald-400 font-bold uppercase mb-2">
+                                                ✅ {refs.length} ảnh chuẩn
+                                            </p>
+                                            <div className="grid grid-cols-3 gap-1.5">
+                                                {refs.map((r, i) => (
+                                                    <div key={i} className="relative group">
+                                                        <img src={r.url} alt={r.name}
+                                                            className="w-full h-16 object-cover rounded-lg border border-white/5 bg-slate-950" />
+                                                        <span className="absolute top-0.5 left-0.5 px-1 bg-black/70 text-emerald-300 text-[9px] font-black rounded">#{i + 1}</span>
+                                                        <button
+                                                            onClick={() => handleDeleteRef(c.id, i, r.name)}
+                                                            title={`Xóa ${r.name || ''}`}
+                                                            className="absolute top-0.5 right-0.5 w-4 h-4 bg-rose-600/90 hover:bg-rose-500 text-white text-[10px] font-bold rounded opacity-0 group-hover:opacity-100 transition-opacity">
+                                                            ✕
+                                                        </button>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    ) : (
+                                        <p className="text-xs text-amber-400">⚠️ Chưa có ảnh chuẩn nào</p>
+                                    );
+                                })()}
                                 <div>
-                                    <input type="file" accept="image/*" className="hidden" id={`ref-${c.id}`}
-                                        onChange={e => { if (e.target.files[0]) handleUploadRef(c.id, e.target.files[0]); }} />
+                                    <input type="file" accept="image/*" multiple className="hidden" id={`ref-${c.id}`}
+                                        onChange={e => { if (e.target.files.length) { handleUploadRef(c.id, e.target.files); e.target.value = ''; } }} />
                                     <button onClick={() => document.getElementById(`ref-${c.id}`).click()}
                                         disabled={uploadingId === c.id}
                                         className="w-full py-2 rounded-xl text-xs font-bold bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 hover:bg-indigo-500/20 transition-all">
-                                        {uploadingId === c.id ? '⏳ Đang tải...' : '📷 Upload/Đổi ảnh chuẩn'}
+                                        {uploadingId === c.id ? '⏳ Đang tải...' : '📷 + Thêm ảnh chuẩn (chọn nhiều)'}
                                     </button>
                                 </div>
                             </div>
@@ -127,60 +209,65 @@
             const [classes, setClasses] = useState([]);
             const [filterClass, setFilterClass] = useState('');
             const [search, setSearch] = useState('');
-            const [resetModal, setResetModal] = useState(null); // {id, mssv}
+            const [resetModal, setResetModal] = useState(null);
             const [newPw, setNewPw] = useState('');
             const [msg, setMsg] = useState('');
 
             const load = () => {
                 const url = filterClass ? `${API}/admin/students?class_name=${filterClass}` : `${API}/admin/students`;
-                fetch(url, { headers: authHeadersNoJSON() }).then(r=>r.json()).then(setStudents).catch(()=>{});
+                fetch(url, { headers: authHeadersNoJSON() }).then(r => r.json()).then(setStudents).catch(() => { });
             };
             useEffect(() => { load(); }, [filterClass]);
-            useEffect(() => { fetch(`${API}/classes`).then(r=>r.json()).then(setClasses).catch(()=>{}); }, []);
+            useEffect(() => { fetch(`${API}/classes`).then(r => r.json()).then(setClasses).catch(() => { }); }, []);
 
             const filtered = students.filter(s =>
-                (s.mssv||'').toLowerCase().includes(search.toLowerCase()) ||
-                (s.name||'').toLowerCase().includes(search.toLowerCase())
+                (s.mssv || '').toLowerCase().includes(search.toLowerCase()) ||
+                (s.name || '').toLowerCase().includes(search.toLowerCase())
             );
 
             const handleResetPw = async () => {
                 if (newPw.length < 6) { setMsg('❌ Ít nhất 6 ký tự'); return; }
-                const res = await fetch(`${API}/admin/students/${resetModal.id}/reset-password`, {
-                    method: 'POST', headers: authHeaders(), body: JSON.stringify({ new_password: newPw })
-                });
-                if (res.ok) { setMsg(`✅ Đặt lại mật khẩu cho ${resetModal.mssv} thành công`); setResetModal(null); setNewPw(''); }
-                else { const d = await res.json(); setMsg(`❌ ${d.detail}`); }
+                try {
+                    await fetchJson(`${API}/admin/students/${resetModal.id}/reset-password`, {
+                        method: 'POST', headers: authHeaders(), body: JSON.stringify({ new_password: newPw })
+                    });
+                    setMsg(`✅ Đặt lại mật khẩu cho ${resetModal.mssv} thành công`);
+                    setResetModal(null); setNewPw('');
+                } catch (err) { setMsg(`❌ ${err.message}`); }
             };
 
             const handleDelete = async (id, name) => {
                 if (!confirm(`Xóa sinh viên "${name}"?`)) return;
-                await fetch(`${API}/admin/students/${id}`, { method: 'DELETE', headers: authHeadersNoJSON() });
-                load();
+                try {
+                    await fetchJson(`${API}/admin/students/${id}`, { method: 'DELETE', headers: authHeadersNoJSON() });
+                    load();
+                } catch (err) { alert(err.message); }
             };
 
             const handleUpdateClass = async (userId, newClass) => {
-                await fetch(`${API}/admin/students/${userId}`, {
-                    method: 'PUT', headers: authHeaders(), body: JSON.stringify({ class_name: newClass })
-                });
-                load();
+                try {
+                    await fetchJson(`${API}/admin/students/${userId}`, {
+                        method: 'PUT', headers: authHeaders(), body: JSON.stringify({ class_name: newClass })
+                    });
+                    load();
+                } catch (err) { alert(err.message); }
             };
 
             return (
                 <div className="space-y-4">
                     {msg && <div className="p-3 bg-sky-500/10 border border-sky-500/20 rounded-xl text-sky-400 text-sm">{msg}
-                        <button onClick={()=>setMsg('')} className="ml-3 text-slate-500">✕</button></div>}
+                        <button onClick={() => setMsg('')} className="ml-3 text-slate-500">✕</button></div>}
 
-                    {/* Reset PW Modal */}
                     {resetModal && (
-                        <div className="fixed inset-0 z-50 flex items-center justify-center modal-backdrop" onClick={()=>setResetModal(null)}>
-                            <div className="bg-slate-900 border border-white/10 rounded-2xl p-6 w-96" onClick={e=>e.stopPropagation()}>
+                        <div className="fixed inset-0 z-50 flex items-center justify-center modal-backdrop" onClick={() => setResetModal(null)}>
+                            <div className="bg-slate-900 border border-white/10 rounded-2xl p-6 w-96" onClick={e => e.stopPropagation()}>
                                 <h3 className="font-black mb-4">Đặt lại mật khẩu cho {resetModal.mssv}</h3>
-                                <input value={newPw} onChange={e=>setNewPw(e.target.value)} placeholder="Mật khẩu mới (≥6 ký tự)"
+                                <input value={newPw} onChange={e => setNewPw(e.target.value)} placeholder="Mật khẩu mới (≥6 ký tự)"
                                     className="w-full bg-slate-800 border border-white/10 rounded-xl px-4 py-2 text-sm mb-3" type="password" />
                                 <div className="flex gap-2">
                                     <button onClick={handleResetPw}
-                                        className="px-4 py-2 rounded-xl text-sm font-bold text-white" style={{background:'linear-gradient(135deg,#38bdf8,#818cf8)'}}>Xác nhận</button>
-                                    <button onClick={()=>setResetModal(null)}
+                                        className="px-4 py-2 rounded-xl text-sm font-bold text-white" style={{ background: 'linear-gradient(135deg,#38bdf8,#818cf8)' }}>Xác nhận</button>
+                                    <button onClick={() => setResetModal(null)}
                                         className="px-4 py-2 rounded-xl text-sm font-bold bg-slate-800 text-slate-400">Hủy</button>
                                 </div>
                             </div>
@@ -188,9 +275,9 @@
                     )}
 
                     <div className="flex flex-col sm:flex-row gap-3">
-                        <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Tìm MSSV / Tên..."
+                        <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Tìm MSSV / Tên..."
                             className="bg-slate-900 border border-white/10 rounded-xl px-4 py-2 text-sm flex-1" />
-                        <select value={filterClass} onChange={e=>setFilterClass(e.target.value)}
+                        <select value={filterClass} onChange={e => setFilterClass(e.target.value)}
                             className="bg-slate-900 border border-white/10 rounded-xl px-4 py-2 text-sm">
                             <option value="">Tất cả lớp</option>
                             {classes.map(c => <option key={c.id} value={c.name}>{c.name}</option>)}
@@ -217,19 +304,19 @@
                                         <td className="px-4 py-3 text-sm">{s.name}</td>
                                         <td className="px-4 py-3 text-xs text-slate-500">{s.email}</td>
                                         <td className="px-4 py-3">
-                                            <select value={s.class_name||''} onChange={e=>handleUpdateClass(s.id, e.target.value)}
+                                            <select value={s.class_name || ''} onChange={e => handleUpdateClass(s.id, e.target.value)}
                                                 className="bg-slate-800 border border-white/10 rounded-lg px-2 py-1 text-xs">
                                                 <option value="">—</option>
-                                                {classes.map(c=><option key={c.id} value={c.name}>{c.name}</option>)}
+                                                {classes.map(c => <option key={c.id} value={c.name}>{c.name}</option>)}
                                             </select>
                                         </td>
                                         <td className="px-4 py-3 text-right">
                                             <div className="flex justify-end gap-1">
-                                                <button onClick={()=>{setResetModal({id:s.id,mssv:s.mssv});setNewPw('');}}
+                                                <button onClick={() => { setResetModal({ id: s.id, mssv: s.mssv }); setNewPw(''); }}
                                                     className="p-2 hover:bg-amber-500/20 rounded-lg text-slate-600 hover:text-amber-400 transition-all" title="Đặt lại mật khẩu">
                                                     <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" /></svg>
                                                 </button>
-                                                <button onClick={()=>handleDelete(s.id, s.name)}
+                                                <button onClick={() => handleDelete(s.id, s.name)}
                                                     className="p-2 hover:bg-rose-500/20 rounded-lg text-slate-600 hover:text-rose-400 transition-all" title="Xóa SV">
                                                     <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
                                                 </button>
@@ -259,44 +346,44 @@
             const load = () => {
                 setLoading(true);
                 const url = filterClass ? `${API}/admin/submissions?class_name=${filterClass}` : `${API}/admin/submissions`;
-                fetch(url, { headers: authHeadersNoJSON() }).then(r=>r.json()).then(d=>{setSubs(Array.isArray(d)?d:[]); setLoading(false);}).catch(()=>setLoading(false));
+                fetch(url, { headers: authHeadersNoJSON() }).then(r => r.json()).then(d => { setSubs(Array.isArray(d) ? d : []); setLoading(false); }).catch(() => setLoading(false));
             };
-            useEffect(()=>{load();},[filterClass]);
-            useEffect(()=>{fetch(`${API}/classes`).then(r=>r.json()).then(setClasses).catch(()=>{});}, []);
+            useEffect(() => { load(); }, [filterClass]);
+            useEffect(() => { fetch(`${API}/classes`).then(r => r.json()).then(setClasses).catch(() => { }); }, []);
 
-            const filtered = subs.filter(s => (s.student_id||'').toLowerCase().includes(filter.toLowerCase()));
+            const filtered = subs.filter(s => (s.student_id || '').toLowerCase().includes(filter.toLowerCase()));
 
             const handleDelete = async (id, sid) => {
                 if (!confirm(`Xóa bài của "${sid}"?`)) return;
                 await fetch(`${API}/admin/submissions/${id}`, { method: 'DELETE', headers: authHeadersNoJSON() });
-                setSubs(p=>p.filter(s=>s.id!==id));
+                setSubs(p => p.filter(s => s.id !== id));
             };
 
             const handleDeleteSelected = async () => {
                 if (!selectedIds.length || !confirm(`Xóa ${selectedIds.length} bài?`)) return;
-                await fetch(`${API}/admin/submissions`, { method:'DELETE', headers:authHeaders(), body:JSON.stringify({ids:selectedIds}) });
-                setSubs(p=>p.filter(s=>!selectedIds.includes(s.id))); setSelectedIds([]);
+                await fetch(`${API}/admin/submissions`, { method: 'DELETE', headers: authHeaders(), body: JSON.stringify({ ids: selectedIds }) });
+                setSubs(p => p.filter(s => !selectedIds.includes(s.id))); setSelectedIds([]);
             };
 
             const handleRegrade = async () => {
                 if (!selectedIds.length || !confirm(`Chấm lại ${selectedIds.length} bài?`)) return;
                 setRegrading(true);
-                const res = await fetch(`${API}/admin/regrade`, { method:'POST', headers:authHeaders(), body:JSON.stringify({ids:selectedIds}) });
-                const d = await res.json();
-                const ok = d.results.filter(r=>r.status==='ok').length;
-                setMsg(`✅ Chấm lại: ${ok}/${selectedIds.length} thành công`);
+                try {
+                    const d = await fetchJson(`${API}/admin/regrade`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ ids: selectedIds }) });
+                    const ok = (d && d.results) ? d.results.filter(r => r.status === 'ok').length : 0;
+                    setMsg(`✅ Chấm lại: ${ok}/${selectedIds.length} thành công`);
+                } catch (err) { setMsg(`❌ ${err.message}`); }
                 setSelectedIds([]); setRegrading(false); load();
             };
 
             return (
                 <div className="space-y-4">
                     {msg && <div className="p-3 bg-emerald-500/10 border border-emerald-500/20 rounded-xl text-emerald-400 text-sm">{msg}
-                        <button onClick={()=>setMsg('')} className="ml-3 text-slate-500">✕</button></div>}
+                        <button onClick={() => setMsg('')} className="ml-3 text-slate-500">✕</button></div>}
 
-                    {/* Detail Modal */}
                     {detailSub && (
-                        <div className="fixed inset-0 z-50 flex items-center justify-center modal-backdrop" onClick={()=>setDetailSub(null)}>
-                            <div className="bg-slate-900 border border-white/10 rounded-3xl shadow-2xl w-full max-w-3xl max-h-[90vh] overflow-y-auto m-4 p-6 space-y-4" onClick={e=>e.stopPropagation()}>
+                        <div className="fixed inset-0 z-50 flex items-center justify-center modal-backdrop" onClick={() => setDetailSub(null)}>
+                            <div className="bg-slate-900 border border-white/10 rounded-3xl shadow-2xl w-full max-w-3xl max-h-[90vh] overflow-y-auto m-4 p-6 space-y-4" onClick={e => e.stopPropagation()}>
                                 <div className="flex justify-between items-center">
                                     <div>
                                         <h3 className="font-black text-lg">{detailSub.student_id}</h3>
@@ -332,20 +419,20 @@
                                     <p className="text-xs text-indigo-400 font-black uppercase mb-1">Nhận xét AI</p>
                                     <p className="text-sm text-slate-300">{detailSub.feedback || '—'}</p>
                                 </div>
-                                <button onClick={()=>setDetailSub(null)} className="w-full py-2 bg-slate-800 rounded-xl text-sm text-slate-400 font-bold">Đóng</button>
+                                <button onClick={() => setDetailSub(null)} className="w-full py-2 bg-slate-800 rounded-xl text-sm text-slate-400 font-bold">Đóng</button>
                             </div>
                         </div>
                     )}
 
                     <div className="flex flex-col sm:flex-row gap-3">
-                        <input value={filter} onChange={e=>setFilter(e.target.value)} placeholder="Tìm MSSV..."
+                        <input value={filter} onChange={e => setFilter(e.target.value)} placeholder="Tìm MSSV..."
                             className="bg-slate-900 border border-white/10 rounded-xl px-4 py-2 text-sm flex-1" />
-                        <select value={filterClass} onChange={e=>setFilterClass(e.target.value)}
+                        <select value={filterClass} onChange={e => setFilterClass(e.target.value)}
                             className="bg-slate-900 border border-white/10 rounded-xl px-4 py-2 text-sm">
                             <option value="">Tất cả lớp</option>
-                            {classes.map(c=><option key={c.id} value={c.name}>{c.name}</option>)}
+                            {classes.map(c => <option key={c.id} value={c.name}>{c.name}</option>)}
                         </select>
-                        <button onClick={async ()=>{
+                        <button onClick={async () => {
                             try {
                                 const res = await fetch(`${API}/admin/export-csv`, { headers: authHeadersNoJSON() });
                                 if (!res.ok) throw new Error('Lỗi xuất CSV');
@@ -354,7 +441,7 @@
                                 const a = document.createElement('a');
                                 a.href = url; a.download = 'bang_diem_DSP.csv'; a.click();
                                 URL.revokeObjectURL(url);
-                            } catch(e) { alert(e.message); }
+                            } catch (e) { alert(e.message); }
                         }}
                             className="flex items-center gap-2 px-4 py-2 bg-emerald-500/10 border border-emerald-500/30 rounded-xl text-emerald-400 font-bold text-xs">
                             📥 Xuất CSV
@@ -380,8 +467,8 @@
                             <thead className="text-xs uppercase text-slate-500 font-black bg-slate-900/50">
                                 <tr>
                                     <th className="px-3 py-3"><input type="checkbox"
-                                        checked={filtered.length>0 && selectedIds.length===filtered.length}
-                                        onChange={()=>setSelectedIds(selectedIds.length===filtered.length ? [] : filtered.map(s=>s.id))}
+                                        checked={filtered.length > 0 && selectedIds.length === filtered.length}
+                                        onChange={() => setSelectedIds(selectedIds.length === filtered.length ? [] : filtered.map(s => s.id))}
                                         className="accent-sky-400" /></th>
                                     <th className="px-3 py-3">MSSV</th>
                                     <th className="px-3 py-3">Lớp</th>
@@ -395,33 +482,33 @@
                             </thead>
                             <tbody className="divide-y divide-white/5">
                                 {loading ? <tr><td colSpan="9" className="px-4 py-8 text-center text-slate-500 italic">Đang tải...</td></tr>
-                                : filtered.length === 0 ? <tr><td colSpan="9" className="px-4 py-8 text-center text-slate-500 italic">Trống</td></tr>
-                                : filtered.map(s => {
-                                    const bd = s.breakdown || {};
-                                    return (
-                                        <tr key={s.id} className="hover:bg-white/5">
-                                            <td className="px-3 py-3"><input type="checkbox" checked={selectedIds.includes(s.id)}
-                                                onChange={()=>setSelectedIds(p=>p.includes(s.id)?p.filter(x=>x!==s.id):[...p,s.id])} className="accent-sky-400" /></td>
-                                            <td className="px-3 py-3 font-bold text-sm">{s.student_id}</td>
-                                            <td className="px-3 py-3 text-xs text-slate-500">{s.class_name||'—'}</td>
-                                            <td className="px-3 py-3 text-xs text-slate-500">{s.timestamp ? new Date(s.timestamp).toLocaleString('vi-VN') : '—'}</td>
-                                            <td className="px-3 py-3"><span className={`px-2 py-0.5 rounded-full text-xs font-black ${scoreBg(s.score)}`}>{s.score}</span></td>
-                                            <td className="px-3 py-3 text-xs text-sky-400 font-mono">{bd.structure??'—'}/40</td>
-                                            <td className="px-3 py-3 text-xs text-indigo-400 font-mono">{bd.pixel_match??'—'}/30</td>
-                                            <td className="px-3 py-3 text-xs text-emerald-400 font-mono">{bd.color_distribution??'—'}/30</td>
-                                            <td className="px-3 py-3 text-right">
-                                                <div className="flex justify-end gap-1">
-                                                    <button onClick={()=>setDetailSub(s)} className="p-1.5 hover:bg-slate-700 rounded-lg text-sky-400" title="Chi tiết">
-                                                        <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg>
-                                                    </button>
-                                                    <button onClick={()=>handleDelete(s.id, s.student_id)} className="p-1.5 hover:bg-rose-500/20 rounded-lg text-slate-600 hover:text-rose-400" title="Xóa">
-                                                        <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
-                                                    </button>
-                                                </div>
-                                            </td>
-                                        </tr>
-                                    );
-                                })}
+                                    : filtered.length === 0 ? <tr><td colSpan="9" className="px-4 py-8 text-center text-slate-500 italic">Trống</td></tr>
+                                        : filtered.map(s => {
+                                            const bd = s.breakdown || {};
+                                            return (
+                                                <tr key={s.id} className="hover:bg-white/5">
+                                                    <td className="px-3 py-3"><input type="checkbox" checked={selectedIds.includes(s.id)}
+                                                        onChange={() => setSelectedIds(p => p.includes(s.id) ? p.filter(x => x !== s.id) : [...p, s.id])} className="accent-sky-400" /></td>
+                                                    <td className="px-3 py-3 font-bold text-sm">{s.student_id}</td>
+                                                    <td className="px-3 py-3 text-xs text-slate-500">{s.class_name || '—'}</td>
+                                                    <td className="px-3 py-3 text-xs text-slate-500">{s.timestamp ? new Date(s.timestamp).toLocaleString('vi-VN') : '—'}</td>
+                                                    <td className="px-3 py-3"><span className={`px-2 py-0.5 rounded-full text-xs font-black ${scoreBg(s.score)}`}>{s.score}</span></td>
+                                                    <td className="px-3 py-3 text-xs text-sky-400 font-mono">{bd.structure ?? '—'}/40</td>
+                                                    <td className="px-3 py-3 text-xs text-indigo-400 font-mono">{bd.pixel_match ?? '—'}/30</td>
+                                                    <td className="px-3 py-3 text-xs text-emerald-400 font-mono">{bd.color_distribution ?? '—'}/30</td>
+                                                    <td className="px-3 py-3 text-right">
+                                                        <div className="flex justify-end gap-1">
+                                                            <button onClick={() => setDetailSub(s)} className="p-1.5 hover:bg-slate-700 rounded-lg text-sky-400" title="Chi tiết">
+                                                                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg>
+                                                            </button>
+                                                            <button onClick={() => handleDelete(s.id, s.student_id)} className="p-1.5 hover:bg-rose-500/20 rounded-lg text-slate-600 hover:text-rose-400" title="Xóa">
+                                                                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                                                            </button>
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            );
+                                        })}
                             </tbody>
                         </table>
                     </div>
@@ -434,34 +521,34 @@
             const [subs, setSubs] = useState([]);
             const chartRef = useRef(null);
             const instanceRef = useRef(null);
-            useEffect(()=>{fetch(`${API}/admin/submissions`, { headers: authHeadersNoJSON() }).then(r=>r.json()).then(d=>setSubs(Array.isArray(d)?d:[])).catch(()=>{});},[]);
-            useEffect(()=>{
-                if (!chartRef.current||!subs.length) return;
+            useEffect(() => { fetch(`${API}/admin/submissions`, { headers: authHeadersNoJSON() }).then(r => r.json()).then(d => setSubs(Array.isArray(d) ? d : [])).catch(() => { }); }, []);
+            useEffect(() => {
+                if (!chartRef.current || !subs.length) return;
                 if (instanceRef.current) instanceRef.current.destroy();
-                const bins=[0,0,0,0];
-                subs.forEach(s=>{const sc=s.score||0;if(sc<40)bins[0]++;else if(sc<60)bins[1]++;else if(sc<80)bins[2]++;else bins[3]++;});
-                instanceRef.current = new Chart(chartRef.current,{
-                    type:'bar',
-                    data:{labels:['0–39','40–59','60–79','80–100'],datasets:[{data:bins,backgroundColor:['rgba(248,113,113,0.7)','rgba(251,191,36,0.7)','rgba(56,189,248,0.7)','rgba(52,211,153,0.7)'],borderRadius:8}]},
-                    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{beginAtZero:true,ticks:{color:'#64748b'}},x:{ticks:{color:'#94a3b8'}}}}
+                const bins = [0, 0, 0, 0];
+                subs.forEach(s => { const sc = s.score || 0; if (sc < 40) bins[0]++; else if (sc < 60) bins[1]++; else if (sc < 80) bins[2]++; else bins[3]++; });
+                instanceRef.current = new Chart(chartRef.current, {
+                    type: 'bar',
+                    data: { labels: ['0–39', '40–59', '60–79', '80–100'], datasets: [{ data: bins, backgroundColor: ['rgba(248,113,113,0.7)', 'rgba(251,191,36,0.7)', 'rgba(56,189,248,0.7)', 'rgba(52,211,153,0.7)'], borderRadius: 8 }] },
+                    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { color: '#64748b' } }, x: { ticks: { color: '#94a3b8' } } } }
                 });
-                return ()=>{if(instanceRef.current)instanceRef.current.destroy();};
-            },[subs]);
+                return () => { if (instanceRef.current) instanceRef.current.destroy(); };
+            }, [subs]);
 
-            const avg = subs.length ? (subs.reduce((a,s)=>a+(s.score||0),0)/subs.length).toFixed(1) : 0;
-            const passed = subs.filter(s=>s.score>=50).length;
+            const avg = subs.length ? (subs.reduce((a, s) => a + (s.score || 0), 0) / subs.length).toFixed(1) : 0;
+            const passed = subs.filter(s => s.score >= 50).length;
 
             return (
                 <div className="space-y-6">
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                         <div className="glass p-5 rounded-2xl border border-white/5"><p className="text-[10px] text-slate-500 uppercase font-bold">Tổng bài</p><p className="text-3xl font-black text-sky-400">{subs.length}</p></div>
                         <div className="glass p-5 rounded-2xl border border-white/5"><p className="text-[10px] text-slate-500 uppercase font-bold">Điểm TB</p><p className="text-3xl font-black text-indigo-400">{avg}</p></div>
-                        <div className="glass p-5 rounded-2xl border border-white/5"><p className="text-[10px] text-slate-500 uppercase font-bold">Đạt (≥50)</p><p className="text-3xl font-black text-emerald-400">{subs.length?`${((passed/subs.length)*100).toFixed(0)}%`:'0%'}</p></div>
-                        <div className="glass p-5 rounded-2xl border border-white/5"><p className="text-[10px] text-slate-500 uppercase font-bold">Rớt (&lt;50)</p><p className="text-3xl font-black text-rose-400">{subs.length-passed}</p></div>
+                        <div className="glass p-5 rounded-2xl border border-white/5"><p className="text-[10px] text-slate-500 uppercase font-bold">Đạt (≥50)</p><p className="text-3xl font-black text-emerald-400">{subs.length ? `${((passed / subs.length) * 100).toFixed(0)}%` : '0%'}</p></div>
+                        <div className="glass p-5 rounded-2xl border border-white/5"><p className="text-[10px] text-slate-500 uppercase font-bold">Rớt (&lt;50)</p><p className="text-3xl font-black text-rose-400">{subs.length - passed}</p></div>
                     </div>
                     <div className="glass card border border-white/5">
                         <p className="text-xs font-black uppercase tracking-widest text-slate-500 mb-4">Phổ điểm</p>
-                        <div style={{position:'relative',height:'240px',width:'100%'}}><canvas ref={chartRef} /></div>
+                        <div style={{ position: 'relative', height: '240px', width: '100%' }}><canvas ref={chartRef} /></div>
                     </div>
                 </div>
             );
@@ -477,14 +564,14 @@
             const [scanResult, setScanResult] = useState(null);
 
             useEffect(() => {
-                fetch(`${API}/classes`).then(r=>r.json()).then(setClasses).catch(()=>{});
+                fetch(`${API}/classes`).then(r => r.json()).then(setClasses).catch(() => { });
                 loadCheating();
             }, []);
 
             const loadCheating = () => {
                 setLoading(true);
                 fetch(`${API}/admin/cheating`, { headers: authHeadersNoJSON() })
-                    .then(r=>r.json())
+                    .then(r => r.json())
                     .then(d => { setCheatingList(Array.isArray(d) ? d : []); setLoading(false); })
                     .catch(() => setLoading(false));
             };
@@ -493,11 +580,10 @@
                 if (!selectedClass) return;
                 setScanning(true); setScanResult(null);
                 try {
-                    const res = await fetch(`${API}/admin/check-duplicates`, {
+                    const data = await fetchJson(`${API}/admin/check-duplicates`, {
                         method: 'POST', headers: authHeaders(),
                         body: JSON.stringify({ class_name: selectedClass })
                     });
-                    const data = await res.json();
                     setScanResult(data);
                 } catch (err) {
                     setScanResult({ error: err.message });
@@ -506,7 +592,6 @@
 
             return (
                 <div className="space-y-6">
-                    {/* Quét trùng lặp */}
                     <div className="glass card border border-white/5">
                         <h3 className="text-sm font-black uppercase tracking-widest text-slate-500 mb-4">🔍 Quét trùng lặp theo lớp</h3>
                         <div className="flex flex-col sm:flex-row gap-3">
@@ -517,7 +602,7 @@
                             </select>
                             <button onClick={handleScan} disabled={!selectedClass || scanning}
                                 className="flex items-center gap-2 px-5 py-2 rounded-xl font-bold text-sm text-white disabled:opacity-40 transition-all"
-                                style={{background:'linear-gradient(135deg,#f87171,#fbbf24)'}}>
+                                style={{ background: 'linear-gradient(135deg,#f87171,#fbbf24)' }}>
                                 {scanning ? '⏳ Đang quét...' : '🛡️ Quét trùng lặp'}
                             </button>
                         </div>
@@ -546,9 +631,8 @@
                                 {scanResult.duplicates.length > 0 ? (
                                     <div className="space-y-2">
                                         {scanResult.duplicates.map((d, idx) => (
-                                            <div key={idx} className={`p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center gap-2 ${
-                                                d.type === 'exact' ? 'bg-rose-500/10 border-rose-500/20' : 'bg-amber-500/10 border-amber-500/20'
-                                            }`}>
+                                            <div key={idx} className={`p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center gap-2 ${d.type === 'exact' ? 'bg-rose-500/10 border-rose-500/20' : 'bg-amber-500/10 border-amber-500/20'
+                                                }`}>
                                                 <span className={`cheating-badge ${d.type}`}>
                                                     {d.type === 'exact' ? '🛑 COPY CHÍNH XÁC' : '⚠️ TƯƠNG TỰ'}
                                                 </span>
@@ -575,7 +659,6 @@
                         )}
                     </div>
 
-                    {/* Danh sách bài đã bị flag */}
                     <div className="glass card border border-white/5">
                         <h3 className="text-sm font-black uppercase tracking-widest text-slate-500 mb-4">
                             🚩 Bài nộp bị đánh dấu gian lận ({cheatingList.length})
@@ -614,17 +697,17 @@
             const [authLoading, setAuthLoading] = useState(true);
             const [activeTab, setActiveTab] = useState('classes');
 
-            useEffect(()=>{
+            useEffect(() => {
                 const token = getToken();
                 if (!token) { window.location.href = '/admin-login'; return; }
                 fetch(`${API}/auth/me`, { headers: authHeadersNoJSON() })
-                    .then(r=>{if(!r.ok)throw new Error();return r.json();})
-                    .then(u=>{
+                    .then(r => { if (!r.ok) throw new Error(); return r.json(); })
+                    .then(u => {
                         if (u.role !== 'admin') { window.location.href = '/dashboard'; return; }
                         setUser(u); setAuthLoading(false);
                     })
-                    .catch(()=>{localStorage.clear();window.location.href='/admin-login';});
-            },[]);
+                    .catch(() => { localStorage.clear(); window.location.href = '/admin-login'; });
+            }, []);
 
             const handleLogout = () => {
                 fetch(`${API}/auth/logout`, { method: 'POST', headers: authHeadersNoJSON() });
@@ -634,11 +717,11 @@
             if (authLoading) return <div className="min-h-screen flex items-center justify-center"><p className="text-slate-500">Đang tải...</p></div>;
 
             const tabs = [
-                { id: 'classes',     label: '🏫 Lớp học' },
-                { id: 'students',    label: '👨‍🎓 Sinh viên' },
+                { id: 'classes', label: '🏫 Lớp học' },
+                { id: 'students', label: '👨‍🎓 Sinh viên' },
                 { id: 'submissions', label: '📋 Bài nộp' },
-                { id: 'anticheat',   label: '🛡️ Chống gian lận' },
-                { id: 'analytics',   label: '📊 Thống kê' },
+                { id: 'anticheat', label: '🛡️ Chống gian lận' },
+                { id: 'analytics', label: '📊 Thống kê' },
             ];
 
             return (
@@ -671,11 +754,11 @@
                         ))}
                     </div>
 
-                    {activeTab === 'classes'     && <ClassesTab />}
-                    {activeTab === 'students'    && <StudentsTab />}
+                    {activeTab === 'classes' && <ClassesTab />}
+                    {activeTab === 'students' && <StudentsTab />}
                     {activeTab === 'submissions' && <SubmissionsTab />}
-                    {activeTab === 'anticheat'   && <AntiCheatTab />}
-                    {activeTab === 'analytics'   && <AnalyticsTab />}
+                    {activeTab === 'anticheat' && <AntiCheatTab />}
+                    {activeTab === 'analytics' && <AnalyticsTab />}
 
                     <footer className="mt-12 pt-6 border-t border-white/5 text-center text-slate-600 text-[10px] uppercase tracking-[0.3em] font-bold">
                         &copy; 2026 DSP AutoGrader · Admin Dashboard
@@ -687,4 +770,5 @@
         ReactDOM.createRoot(document.getElementById('root')).render(<AdminApp />);
     </script>
 </body>
+
 </html>

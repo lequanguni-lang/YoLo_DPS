@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="vi">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -8,14 +9,41 @@
     <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
     <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
     <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap"
+        rel="stylesheet">
     <link rel="stylesheet" href="/static/style.css">
 </head>
+
 <body class="bg-[#0F172A] text-slate-200">
     <div id="root"></div>
     <script type="text/babel">
         const { useState, useEffect } = React;
         const API = window.location.origin;
+
+        // Helper: Fetch JSON an toàn — tránh lỗi "Unexpected end of JSON input"
+        async function fetchJson(url, options = {}) {
+            try {
+                const res = await fetch(url, options);
+                if (!res.ok) {
+                    let errorMessage = `Lỗi ${res.status}: ${res.statusText}`;
+                    try {
+                        const errorData = await res.json();
+                        errorMessage = errorData.detail || errorMessage;
+                    } catch (e) {
+                        if (res.status === 401) errorMessage = "Phiên đăng nhập hết hạn.";
+                        if (res.status === 502 || res.status === 504) errorMessage = "Server (Render) quá tải hoặc timeout.";
+                    }
+                    throw new Error(errorMessage);
+                }
+                if (res.status === 204) return null;
+                const text = await res.text();
+                if (!text) return null;
+                return JSON.parse(text);
+            } catch (err) {
+                if (err.message === 'Failed to fetch') throw new Error("Không thể kết nối tới server.");
+                throw err;
+            }
+        }
 
         function LoginApp() {
             const [mode, setMode] = useState('login'); // login | register | forgot | otp
@@ -39,8 +67,7 @@
             useEffect(() => {
                 const token = localStorage.getItem('dsp_token');
                 if (token) {
-                    fetch(`${API}/auth/me`, { headers: { 'Authorization': `Bearer ${token}` } })
-                        .then(r => r.ok ? r.json() : Promise.reject())
+                    fetchJson(`${API}/auth/me`, { headers: { 'Authorization': `Bearer ${token}` } })
                         .then(user => {
                             if (user.role === 'admin') window.location.href = '/admin';
                             else window.location.href = '/dashboard';
@@ -51,19 +78,17 @@
 
             // Load danh sách lớp
             useEffect(() => {
-                fetch(`${API}/classes`).then(r => r.json()).then(setClasses).catch(() => {});
+                fetchJson(`${API}/classes`).then(d => setClasses(d || [])).catch(() => { });
             }, []);
 
             const handleLogin = async (e) => {
                 e.preventDefault();
                 setError(''); setLoading(true);
                 try {
-                    const res = await fetch(`${API}/auth/login`, {
+                    const data = await fetchJson(`${API}/auth/login`, {
                         method: 'POST', headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ mssv, password })
                     });
-                    const data = await res.json();
-                    if (!res.ok) throw new Error(data.detail || 'Lỗi đăng nhập');
                     localStorage.setItem('dsp_token', data.token);
                     localStorage.setItem('dsp_user', JSON.stringify(data.user));
                     if (data.user.role === 'admin') window.location.href = '/admin';
@@ -79,12 +104,10 @@
                 if (password !== password2) { setError('Mật khẩu xác nhận không khớp'); return; }
                 setLoading(true);
                 try {
-                    const res = await fetch(`${API}/auth/register`, {
+                    await fetchJson(`${API}/auth/register`, {
                         method: 'POST', headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ mssv, email, password, name, class_name: className })
                     });
-                    const data = await res.json();
-                    if (!res.ok) throw new Error(data.detail || 'Lỗi đăng ký');
                     setSuccess('Đăng ký thành công! Hãy đăng nhập.');
                     setMode('login');
                 } catch (err) {
@@ -96,12 +119,10 @@
                 e.preventDefault();
                 setError(''); setSuccess(''); setLoading(true);
                 try {
-                    const res = await fetch(`${API}/auth/forgot-password`, {
+                    await fetchJson(`${API}/auth/forgot-password`, {
                         method: 'POST', headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ email: forgotEmail })
                     });
-                    const data = await res.json();
-                    if (!res.ok) throw new Error(data.detail || 'Lỗi');
                     setSuccess('Mã OTP đã được tạo. Kiểm tra console server hoặc email.');
                     setMode('otp');
                 } catch (err) { setError(err.message); }
@@ -112,12 +133,10 @@
                 e.preventDefault();
                 setError(''); setLoading(true);
                 try {
-                    const res = await fetch(`${API}/auth/reset-password`, {
+                    await fetchJson(`${API}/auth/reset-password`, {
                         method: 'POST', headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ email: forgotEmail, otp, new_password: newPw })
                     });
-                    const data = await res.json();
-                    if (!res.ok) throw new Error(data.detail || 'Lỗi');
                     setSuccess('Đặt lại mật khẩu thành công! Đăng nhập lại.');
                     setMode('login');
                 } catch (err) { setError(err.message); }
@@ -253,4 +272,5 @@
         ReactDOM.createRoot(document.getElementById('root')).render(<LoginApp />);
     </script>
 </body>
+
 </html>

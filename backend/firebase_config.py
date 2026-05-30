@@ -273,8 +273,9 @@ class FirebaseService:
             doc_ref.set({
                 'name': class_name,
                 'description': description,
-                'reference_image_url': '',
-                'reference_image_path': '',
+                'reference_image_url': '',     # legacy: ảnh chuẩn đầu tiên (tương thích ngược)
+                'reference_image_path': '',    # legacy
+                'reference_images': [],        # NEW: danh sách nhiều ảnh chuẩn [{name, url, path}]
                 'created_at': datetime.now(),
                 'updated_at': datetime.now()
             })
@@ -433,6 +434,10 @@ class FirebaseService:
                 'student_detections': result_data.get('student_detections', {}),
                 'reference_detections': result_data.get('reference_detections', {})
             }
+            # Lưu thêm metadata từ batch/matrix grading (nếu có)
+            for extra_key in ['matched_ref_index', 'matched_ref_name', 'all_comparisons']:
+                if extra_key in result_data:
+                    data[extra_key] = result_data[extra_key]
             doc_ref.set(data)
             return doc_ref.id
         except Exception as e:

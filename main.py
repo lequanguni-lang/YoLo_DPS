@@ -22,8 +22,23 @@ BASE_URL = os.environ.get("BASE_URL", "http://localhost:8080")
 from processor import DSPProcessor
 from utils import generate_pdf_report
 from firebase_config import firebase_service
+import time
+from contextlib import asynccontextmanager
 
-app = FastAPI(title="DSP AutoGrader API - Hệ thống Chấm bài Tự động")
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Startup: Load YOLO model
+    print("[Lifespan] Starting up: Pre-loading YOLO model...")
+    try:
+        get_processor()
+        print("[Lifespan] YOLO model pre-loaded successfully.")
+    except Exception as e:
+        print(f"[Lifespan] Error loading model on startup: {e}")
+    yield
+    # Shutdown: Clean up if needed
+    print("[Lifespan] Shutting down...")
+
+app = FastAPI(title="DSP AutoGrader API - Hệ thống Chấm bài Tự động", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -194,7 +209,22 @@ async def admin_register(data: dict):
 
 @app.get("/classes", summary="Lấy danh sách lớp học")
 async def get_classes():
-    return firebase_service.get_all_classes()
+    """Trả về danh sách lớp. Đảm bảo mỗi lớp luôn có field reference_images
+    (migrate legacy reference_image_url/path nếu cần)."""
+    classes = firebase_service.get_all_classes() or []
+    for c in classes:
+        refs = list(c.get('reference_images') or [])
+        legacy_url = c.get('reference_image_url')
+        legacy_path = c.get('reference_image_path')
+        if legacy_url and legacy_path and not any(r.get('path') == legacy_path for r in refs):
+            refs.insert(0, {
+                'name': os.path.basename(legacy_path),
+                'url': legacy_url,
+                'path': legacy_path
+            })
+        c['reference_images'] = refs
+        c['reference_count'] = len(refs)
+    return classes
 
 
 @app.post("/admin/classes", summary="Tạo lớp học mới")
@@ -228,28 +258,113 @@ async def delete_class(class_id: str, authorization: Optional[str] = Header(None
     return {"success": True}
 
 
-@app.post("/admin/classes/{class_id}/reference", summary="Upload ảnh chuẩn cho lớp")
+@app.post("/admin/classes/{class_id}/reference", summary="Upload nhiều ảnh chuẩn cho lớp (APPEND)")
 async def upload_reference(
     class_id: str,
-    reference_file: UploadFile = File(...),
+    reference_files: list[UploadFile] = File(..., description="Danh sách 1 hoặc nhiều ảnh chuẩn"),
+    replace: str = Form(default="false", description="true = thay toàn bộ, false = thêm vào danh sách"),
     authorization: Optional[str] = Header(None)
 ):
+    """
+    Upload 1 hoặc nhiều ảnh chuẩn cho lớp.
+    - Mặc định: APPEND vào danh sách reference_images.
+    - Nếu replace=true: xóa toàn bộ ảnh cũ rồi mới thêm.
+    Đồng thời cập nhật reference_image_url/path = ảnh đầu tiên (để tương thích ngược).
+    """
     require_admin(authorization)
     cls = firebase_service.get_class(class_id)
     if not cls:
         raise HTTPException(status_code=404, detail="Lớp không tồn tại")
 
-    ref_filename = f"ref_{class_id}_{reference_file.filename}"
-    ref_path = os.path.join(UPLOAD_DIR, ref_filename)
-    with open(ref_path, "wb") as buffer:
-        shutil.copyfileobj(reference_file.file, buffer)
+    # Lấy danh sách hiện có
+    existing_refs = cls.get('reference_images') or []
+    # Migrate: nếu có ảnh chuẩn cũ (legacy) mà chưa có trong reference_images → thêm vào
+    legacy_url = cls.get('reference_image_url')
+    legacy_path = cls.get('reference_image_path')
+    if legacy_url and legacy_path and not any(r.get('path') == legacy_path for r in existing_refs):
+        existing_refs.insert(0, {
+            'name': os.path.basename(legacy_path),
+            'url': legacy_url,
+            'path': legacy_path
+        })
 
-    ref_url = f"{BASE_URL}/uploads/{ref_filename}"
-    firebase_service.update_class(class_id, {
-        'reference_image_url': ref_url,
-        'reference_image_path': ref_path
-    })
-    return {"success": True, "reference_image_url": ref_url}
+    if str(replace).lower() == 'true':
+        existing_refs = []
+
+    # Lưu các file mới
+    new_refs = []
+    for idx, rf in enumerate(reference_files):
+        ts = datetime.now().strftime('%Y%m%d%H%M%S')
+        ref_filename = f"ref_{class_id}_{ts}_{idx}_{rf.filename}"
+        ref_path = os.path.join(UPLOAD_DIR, ref_filename)
+        with open(ref_path, "wb") as buffer:
+            shutil.copyfileobj(rf.file, buffer)
+        new_refs.append({
+            'name': rf.filename,
+            'url': f"{BASE_URL}/uploads/{ref_filename}",
+            'path': ref_path
+        })
+
+    all_refs = existing_refs + new_refs
+
+    # Cập nhật DB: reference_images + legacy fields (= ảnh đầu tiên)
+    update_data = {'reference_images': all_refs}
+    if all_refs:
+        update_data['reference_image_url'] = all_refs[0]['url']
+        update_data['reference_image_path'] = all_refs[0]['path']
+    else:
+        update_data['reference_image_url'] = ''
+        update_data['reference_image_path'] = ''
+
+    firebase_service.update_class(class_id, update_data)
+    return {
+        "success": True,
+        "added": len(new_refs),
+        "total": len(all_refs),
+        "reference_images": all_refs
+    }
+
+
+@app.delete("/admin/classes/{class_id}/reference/{ref_index}", summary="Xóa 1 ảnh chuẩn theo index")
+async def delete_reference(
+    class_id: str,
+    ref_index: int,
+    authorization: Optional[str] = Header(None)
+):
+    """Xóa 1 ảnh chuẩn khỏi danh sách reference_images theo vị trí (0-based)."""
+    require_admin(authorization)
+    cls = firebase_service.get_class(class_id)
+    if not cls:
+        raise HTTPException(status_code=404, detail="Lớp không tồn tại")
+
+    refs = cls.get('reference_images') or []
+    # Migrate legacy
+    legacy_url = cls.get('reference_image_url')
+    legacy_path = cls.get('reference_image_path')
+    if legacy_url and legacy_path and not any(r.get('path') == legacy_path for r in refs):
+        refs.insert(0, {'name': os.path.basename(legacy_path), 'url': legacy_url, 'path': legacy_path})
+
+    if ref_index < 0 or ref_index >= len(refs):
+        raise HTTPException(status_code=400, detail="Index ảnh chuẩn không hợp lệ")
+
+    removed = refs.pop(ref_index)
+    # Xóa file vật lý nếu có
+    try:
+        if removed.get('path') and os.path.exists(removed['path']):
+            os.remove(removed['path'])
+    except Exception as ex:
+        print(f"[DeleteRef] Cannot remove file: {ex}")
+
+    update_data = {'reference_images': refs}
+    if refs:
+        update_data['reference_image_url'] = refs[0]['url']
+        update_data['reference_image_path'] = refs[0]['path']
+    else:
+        update_data['reference_image_url'] = ''
+        update_data['reference_image_path'] = ''
+
+    firebase_service.update_class(class_id, update_data)
+    return {"success": True, "removed": removed, "remaining": len(refs)}
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -317,27 +432,78 @@ async def grade_submission(
     ref_path = None
     ref_filename = None
     class_name = ''
+    refs = []  # Danh sách tất cả ảnh chuẩn (cho best-match)
 
     if class_id:
         cls = firebase_service.get_class(class_id)
-        if cls and cls.get('reference_image_path'):
-            ref_path = cls['reference_image_path']
-            ref_filename = os.path.basename(ref_path)
-            class_name = cls.get('name', '')
-        else:
+        if not cls:
+            raise HTTPException(status_code=400, detail="Lớp không tồn tại")
+        refs = _collect_class_references(cls)
+        if not refs:
             raise HTTPException(status_code=400, detail="Lớp chưa có ảnh chuẩn")
+        class_name = cls.get('name', '')
     elif reference_file:
         ref_filename = f"reference_{datetime.now().strftime('%Y%m%d%H%M%S')}_{reference_file.filename}"
         ref_path = os.path.join(UPLOAD_DIR, ref_filename)
         with open(ref_path, "wb") as buffer:
             shutil.copyfileobj(reference_file.file, buffer)
+        refs = [{'name': reference_file.filename, 'url': f"{BASE_URL}/uploads/{ref_filename}", 'path': ref_path}]
     else:
         raise HTTPException(status_code=400, detail="Cần chọn lớp hoặc upload ảnh chuẩn")
 
     try:
-        result = get_processor().compare_and_grade(student_path, ref_path)
+        processor = get_processor()
+
+        # Best-match: so với TẤT CẢ ảnh chuẩn, chọn điểm cao nhất
+        best_result = None
+        best_score = -1
+        best_ref = None
+        all_comparisons = []
+
+        start_time = time.time()
+        print(f"[Grade] Starting grade process for student_id: {student_id}")
+
+        for r_idx, ref in enumerate(refs):
+            try:
+                ref_start = time.time()
+                cmp_res = processor.compare_and_grade(student_path, ref['path'])
+                ref_time = time.time() - ref_start
+                
+                score = int(cmp_res.get('grading', {}).get('score', 0) or 0)
+                print(f"  - Comparison with ref {r_idx} ({ref.get('name')}): score={score}, time={ref_time:.2f}s")
+                
+                all_comparisons.append({
+                    'ref_index': r_idx,
+                    'ref_name': ref.get('name', f'Ảnh chuẩn {r_idx+1}'),
+                    'score': score
+                })
+                if score > best_score:
+                    best_score = score
+                    best_result = cmp_res
+                    best_ref = ref
+            except Exception as cmp_err:
+                print(f"  - Error comparison with ref {r_idx}: {cmp_err}")
+                all_comparisons.append({
+                    'ref_index': r_idx,
+                    'ref_name': ref.get('name', f'Ảnh chuẩn {r_idx+1}'),
+                    'score': 0,
+                    'error': str(cmp_err)
+                })
+
+        total_process_time = time.time() - start_time
+        print(f"[Grade] Finished all comparisons. Total time: {total_process_time:.2f}s")
+
+        if best_result is None:
+            raise ValueError("Không thể so sánh với bất kỳ ảnh chuẩn nào")
+
+        result = best_result
+        ref_path = best_ref['path']
+        ref_filename = os.path.basename(ref_path)
         result['student_image_url'] = f"{BASE_URL}/uploads/{student_filename}"
-        result['reference_image_url'] = f"{BASE_URL}/uploads/{ref_filename}"
+        result['reference_image_url'] = best_ref.get('url', f"{BASE_URL}/uploads/{ref_filename}")
+        if len(refs) > 1:
+            result['all_comparisons'] = all_comparisons
+            result['matched_ref_name'] = best_ref.get('name', '')
 
         # Lấy MSSV từ token nếu có
         user = get_current_user(authorization) if authorization else None
@@ -404,21 +570,26 @@ async def grade_batch(
     authorization: Optional[str] = Header(None)
 ):
     """
-    Chấm điểm hàng loạt. Nhận nhiều ảnh sinh viên, so sánh tất cả với ảnh chuẩn của lớp.
+    Chấm điểm hàng loạt với logic Best-Match.
+    - Lấy ALL ảnh chuẩn của lớp
+    - Mỗi bài SV so với TẤT CẢ ảnh chuẩn
+    - Chọn ảnh chuẩn cho điểm cao nhất
     """
     if not class_id:
         raise HTTPException(status_code=400, detail="Cần chọn lớp học")
 
     cls = firebase_service.get_class(class_id)
-    if not cls or not cls.get('reference_image_path'):
-        raise HTTPException(status_code=400, detail="Lớp chưa có ảnh chuẩn")
+    if not cls:
+        raise HTTPException(status_code=400, detail="Lớp không tồn tại")
 
-    ref_path = cls['reference_image_path']
-    ref_filename = os.path.basename(ref_path)
+    refs = _collect_class_references(cls)
+    if not refs:
+        raise HTTPException(status_code=400, detail="Lớp chưa có ảnh chuẩn nào")
+
     class_name = cls.get('name', '')
-
     user = get_current_user(authorization) if authorization else None
     mssv = user['mssv'] if user else 'unknown'
+    processor = get_processor()
 
     results = []
     for idx, sf in enumerate(student_files):
@@ -429,45 +600,80 @@ async def grade_batch(
             with open(student_path, "wb") as buffer:
                 shutil.copyfileobj(sf.file, buffer)
 
-            result = get_processor().compare_and_grade(student_path, ref_path)
-            result['student_image_url'] = f"{BASE_URL}/uploads/{student_filename}"
-            result['reference_image_url'] = f"{BASE_URL}/uploads/{ref_filename}"
-            result['original_filename'] = sf.filename
+            student_url = f"{BASE_URL}/uploads/{student_filename}"
 
-            # ── Anti-cheating cho batch ──
+            # So với TẤT CẢ ảnh chuẩn, chọn best match
+            comparisons = []
+            best_idx = -1
+            best_score = -1
+            print(f"[Batch] Grading file {idx+1}/{len(student_files)}: {sf.filename}")
+            
+            for r_idx, ref in enumerate(refs):
+                try:
+                    ref_start = time.time()
+                    cmp_res = processor.compare_and_grade(student_path, ref['path'])
+                    ref_time = time.time() - ref_start
+                    
+                    g = cmp_res.get('grading', {})
+                    score = int(g.get('score', 0) or 0)
+                    print(f"    - Ref {r_idx} result: score={score}, time={ref_time:.2f}s")
+                    
+                    comparisons.append({
+                        'ref_index': r_idx,
+                        'ref_name': ref.get('name', f'Ảnh chuẩn {r_idx+1}'),
+                        'ref_url': ref.get('url', ''),
+                        'score': score,
+                        'breakdown': g.get('breakdown', {}),
+                        'breakdown_detail': g.get('breakdown_detail', {}),
+                        'feedback': g.get('feedback', ''),
+                        'student_detections': cmp_res.get('student_detections', {}),
+                        'reference_detections': cmp_res.get('reference_detections', {})
+                    })
+                    if score > best_score:
+                        best_score = score
+                        best_idx = r_idx
+                except Exception as cmp_err:
+                    print(f"    - Ref {r_idx} Error: {cmp_err}")
+                    comparisons.append({
+                        'ref_index': r_idx,
+                        'ref_name': ref.get('name', f'Ảnh chuẩn {r_idx+1}'),
+                        'ref_url': ref.get('url', ''),
+                        'score': 0,
+                        'error': str(cmp_err)
+                    })
+
+            best = comparisons[best_idx] if best_idx >= 0 else None
+
+            # Anti-cheating
             anti_cheat = {'is_duplicate': False}
             if firebase_service.enabled and class_name:
                 try:
                     existing_fps = firebase_service.get_class_fingerprints(class_name, exclude_student=mssv)
-                    anti_cheat = get_processor().check_duplicate(student_path, existing_fps)
-                    result['anti_cheating'] = {
-                        'is_duplicate': anti_cheat['is_duplicate'],
-                        'duplicate_type': anti_cheat.get('duplicate_type'),
-                        'matched_submissions': anti_cheat.get('matched_submissions', []),
-                    }
-                    if anti_cheat['is_duplicate']:
-                        result['grading']['feedback'] += f" | ⚠️ CẢNH BÁO: Phát hiện ảnh {'giống hệt' if anti_cheat['duplicate_type'] == 'exact' else 'tương tự'} với bài nộp khác!"
+                    anti_cheat = processor.check_duplicate(student_path, existing_fps)
                 except Exception as ac_err:
                     print(f"[AntiCheat-Batch] Error: {ac_err}")
 
-            if firebase_service.enabled:
+            # Lưu submission với best match
+            submission_id = None
+            if firebase_service.enabled and best:
+                ref_obj = refs[best['ref_index']]
                 submission_id = firebase_service.save_result(mssv, {
-                    'score': result['grading']['score'],
-                    'similarity': result['grading']['similarity'],
-                    'student_image_url': result['student_image_url'],
-                    'reference_image_url': result['reference_image_url'],
+                    'score': best['score'],
+                    'similarity': best['score'],
+                    'student_image_url': student_url,
+                    'reference_image_url': ref_obj.get('url', ''),
                     'student_image_path': student_path,
-                    'reference_image_path': ref_path,
-                    'feedback': result['grading']['feedback'],
-                    'breakdown': result['grading'].get('breakdown', {}),
-                    'breakdown_detail': result['grading'].get('breakdown_detail', {}),
-                    'student_detections': result.get('student_detections', {}),
-                    'reference_detections': result.get('reference_detections', {}),
-                    'class_name': class_name
+                    'reference_image_path': ref_obj.get('path', ''),
+                    'feedback': best.get('feedback', ''),
+                    'breakdown': best.get('breakdown', {}),
+                    'breakdown_detail': best.get('breakdown_detail', {}),
+                    'student_detections': best.get('student_detections', {}),
+                    'reference_detections': best.get('reference_detections', {}),
+                    'class_name': class_name,
+                    'matched_ref_index': best['ref_index'],
+                    'matched_ref_name': best['ref_name'],
+                    'all_comparisons': [{'ref_index': c['ref_index'], 'ref_name': c['ref_name'], 'score': c['score']} for c in comparisons],
                 })
-                result['submission_id'] = submission_id
-
-                # Lưu fingerprint & đánh dấu gian lận nếu có
                 if submission_id:
                     firebase_service.save_image_fingerprint(
                         submission_id, mssv, class_name,
@@ -481,16 +687,216 @@ async def grade_batch(
                             'detected_at': datetime.now().isoformat()
                         })
 
-            results.append({'status': 'ok', 'filename': sf.filename, 'data': result})
+            results.append({
+                'status': 'ok',
+                'filename': sf.filename,
+                'student_image_url': student_url,
+                'comparisons': comparisons,
+                'best_match': best,
+                'anti_cheating': {
+                    'is_duplicate': anti_cheat.get('is_duplicate', False),
+                    'duplicate_type': anti_cheat.get('duplicate_type'),
+                    'matched_submissions': anti_cheat.get('matched_submissions', []),
+                },
+                'submission_id': submission_id
+            })
         except Exception as e:
             results.append({'status': 'error', 'filename': sf.filename, 'error': str(e)})
 
-    ok_count = sum(1 for r in results if r['status'] == 'ok')
+    ok_items = [r for r in results if r['status'] == 'ok' and r.get('best_match')]
+    avg_score = round(sum(r['best_match']['score'] for r in ok_items) / max(1, len(ok_items)), 1) if ok_items else 0
+
     return {
         'total': len(student_files),
-        'success': ok_count,
-        'failed': len(student_files) - ok_count,
+        'success': sum(1 for r in results if r['status'] == 'ok'),
+        'failed': sum(1 for r in results if r['status'] == 'error'),
+        'avg_score': avg_score,
         'results': results
+    }
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# GRADING MATRIX (N bài SV × M ảnh chuẩn) — Best-Match
+# ═══════════════════════════════════════════════════════════════════════════════
+
+def _collect_class_references(cls: dict) -> list:
+    """Trả về danh sách ảnh chuẩn của lớp [{name, url, path}, ...].
+    Tương thích ngược với schema cũ chỉ có reference_image_url/path."""
+    refs = list(cls.get('reference_images') or [])
+    legacy_url = cls.get('reference_image_url')
+    legacy_path = cls.get('reference_image_path')
+    if legacy_url and legacy_path and not any(r.get('path') == legacy_path for r in refs):
+        refs.insert(0, {
+            'name': os.path.basename(legacy_path),
+            'url': legacy_url,
+            'path': legacy_path
+        })
+    return refs
+
+
+@app.post("/grade-matrix", summary="Chấm ma trận N bài SV × M ảnh chuẩn (Best-Match)")
+async def grade_matrix(
+    student_files: list[UploadFile] = File(..., description="Nhiều ảnh bài thi của SV"),
+    class_id: str = Form(..., description="ID của lớp đã có nhiều ảnh chuẩn"),
+    authorization: Optional[str] = Header(None)
+):
+    """
+    Cơ chế chấm:
+      - Lấy danh sách M ảnh chuẩn của lớp.
+      - Với mỗi bài SV, so sánh lần lượt với TẤT CẢ M ảnh chuẩn → tạo bảng comparisons.
+      - Chọn ảnh chuẩn cho điểm cao nhất làm best_match → tính điểm tổng.
+      - Trả về cảnh báo nếu SV trùng câu (matched cùng ref_index) hoặc thiếu câu.
+    """
+    if not class_id:
+        raise HTTPException(status_code=400, detail="Cần chọn lớp học")
+
+    cls = firebase_service.get_class(class_id)
+    if not cls:
+        raise HTTPException(status_code=404, detail="Lớp không tồn tại")
+
+    refs = _collect_class_references(cls)
+    if not refs:
+        raise HTTPException(status_code=400, detail="Lớp chưa có ảnh chuẩn nào")
+
+    class_name = cls.get('name', '')
+    user = get_current_user(authorization) if authorization else None
+    mssv = user['mssv'] if user else 'unknown'
+    processor = get_processor()
+
+    items = []  # mỗi phần tử = 1 ảnh SV với toàn bộ comparisons
+    for idx, sf in enumerate(student_files):
+        try:
+            ts = datetime.now().strftime('%Y%m%d%H%M%S')
+            student_filename = f"student_{ts}_{idx}_{sf.filename}"
+            student_path = os.path.join(UPLOAD_DIR, student_filename)
+            with open(student_path, "wb") as buffer:
+                shutil.copyfileobj(sf.file, buffer)
+
+            student_url = f"{BASE_URL}/uploads/{student_filename}"
+
+            # So với từng ảnh chuẩn
+            comparisons = []
+            best_idx = -1
+            best_score = -1
+            print(f"[Matrix] Grading file {idx+1}/{len(student_files)}: {sf.filename}")
+
+            for r_idx, ref in enumerate(refs):
+                try:
+                    ref_start = time.time()
+                    cmp_res = processor.compare_and_grade(student_path, ref['path'])
+                    ref_time = time.time() - ref_start
+                    
+                    g = cmp_res.get('grading', {})
+                    score = int(g.get('score', 0) or 0)
+                    print(f"    - Ref {r_idx} result: score={score}, time={ref_time:.2f}s")
+                    
+                    comparisons.append({
+                        'ref_index': r_idx,
+                        'ref_name': ref.get('name', f'Ảnh chuẩn {r_idx+1}'),
+                        'ref_url': ref.get('url', ''),
+                        'score': score,
+                        'breakdown': g.get('breakdown', {}),
+                        'breakdown_detail': g.get('breakdown_detail', {}),
+                        'feedback': g.get('feedback', ''),
+                        'student_detections': cmp_res.get('student_detections', {}),
+                        'reference_detections': cmp_res.get('reference_detections', {})
+                    })
+                    if score > best_score:
+                        best_score = score
+                        best_idx = r_idx
+                except Exception as cmp_err:
+                    print(f"    - Ref {r_idx} Error: {cmp_err}")
+                    comparisons.append({
+                        'ref_index': r_idx,
+                        'ref_name': ref.get('name', f'Ảnh chuẩn {r_idx+1}'),
+                        'ref_url': ref.get('url', ''),
+                        'score': 0,
+                        'error': str(cmp_err)
+                    })
+
+            best = comparisons[best_idx] if best_idx >= 0 else None
+
+            # Anti-cheating: dựa trên ảnh SV
+            anti_cheat = {'is_duplicate': False}
+            if firebase_service.enabled and class_name:
+                try:
+                    existing_fps = firebase_service.get_class_fingerprints(class_name, exclude_student=mssv)
+                    anti_cheat = processor.check_duplicate(student_path, existing_fps)
+                except Exception as ac_err:
+                    print(f"[AntiCheat-Matrix] Error: {ac_err}")
+
+            # Lưu submission (mỗi bài SV = 1 submission, gắn với ref tốt nhất)
+            submission_id = None
+            if firebase_service.enabled and best:
+                ref_obj = refs[best['ref_index']]
+                submission_id = firebase_service.save_result(mssv, {
+                    'score': best['score'],
+                    'similarity': best['score'],
+                    'student_image_url': student_url,
+                    'reference_image_url': ref_obj.get('url', ''),
+                    'student_image_path': student_path,
+                    'reference_image_path': ref_obj.get('path', ''),
+                    'feedback': best.get('feedback', ''),
+                    'breakdown': best.get('breakdown', {}),
+                    'breakdown_detail': best.get('breakdown_detail', {}),
+                    'student_detections': best.get('student_detections', {}),
+                    'reference_detections': best.get('reference_detections', {}),
+                    'class_name': class_name,
+                    'matched_ref_index': best['ref_index'],
+                    'matched_ref_name': best['ref_name'],
+                    'all_comparisons': [{'ref_index': c['ref_index'], 'ref_name': c['ref_name'], 'score': c['score']} for c in comparisons],
+                })
+                if submission_id:
+                    firebase_service.save_image_fingerprint(
+                        submission_id, mssv, class_name,
+                        anti_cheat.get('file_hash', ''),
+                        anti_cheat.get('phash', '')
+                    )
+                    if anti_cheat.get('is_duplicate'):
+                        firebase_service.save_cheating_flag(submission_id, {
+                            'type': anti_cheat['duplicate_type'],
+                            'matches': anti_cheat.get('matched_submissions', []),
+                            'detected_at': datetime.now().isoformat()
+                        })
+
+            items.append({
+                'status': 'ok',
+                'filename': sf.filename,
+                'student_image_url': student_url,
+                'comparisons': comparisons,
+                'best_match': best,
+                'anti_cheating': {
+                    'is_duplicate': anti_cheat.get('is_duplicate', False),
+                    'duplicate_type': anti_cheat.get('duplicate_type'),
+                    'matched_submissions': anti_cheat.get('matched_submissions', []),
+                },
+                'submission_id': submission_id
+            })
+        except Exception as e:
+            items.append({'status': 'error', 'filename': sf.filename, 'error': str(e)})
+
+    # Tổng hợp & cảnh báo
+    matched_indices = [it['best_match']['ref_index'] for it in items if it.get('best_match')]
+    warnings = []
+    for r_idx, ref in enumerate(refs):
+        cnt = matched_indices.count(r_idx)
+        if cnt == 0:
+            warnings.append(f"⚠️ Không có bài làm khớp với '{ref.get('name', f'Ảnh chuẩn {r_idx+1}')}'")
+        elif cnt > 1:
+            warnings.append(f"⚠️ Có {cnt} bài cùng khớp với '{ref.get('name', f'Ảnh chuẩn {r_idx+1}')}' — có thể trùng câu")
+
+    ok_items = [it for it in items if it['status'] == 'ok' and it.get('best_match')]
+    avg_score = round(sum(it['best_match']['score'] for it in ok_items) / max(1, len(ok_items)), 1) if ok_items else 0
+
+    return {
+        'class_id': class_id,
+        'class_name': class_name,
+        'total_students': len(student_files),
+        'total_references': len(refs),
+        'references': [{'index': i, 'name': r.get('name'), 'url': r.get('url')} for i, r in enumerate(refs)],
+        'avg_score': avg_score,
+        'warnings': warnings,
+        'items': items
     }
 
 
@@ -559,6 +965,8 @@ async def regrade_submissions(data: dict, authorization: Optional[str] = Header(
     ids = data.get('ids', [])
     new_ref_path = data.get('reference_image_path', None)
     results = []
+    processor = get_processor()
+
     for sid in ids:
         try:
             sub = firebase_service.get_submission(sid)
@@ -566,21 +974,84 @@ async def regrade_submissions(data: dict, authorization: Optional[str] = Header(
                 results.append({'id': sid, 'status': 'not_found'})
                 continue
             student_path = sub.get('student_image_path')
-            ref_path = new_ref_path or sub.get('reference_image_path')
-            if not student_path or not ref_path:
+            if not student_path:
                 results.append({'id': sid, 'status': 'missing_paths'})
                 continue
-            result = get_processor().compare_and_grade(student_path, ref_path)
-            firebase_service.update_result(sid, {
-                'score': result['grading']['score'],
-                'similarity': result['grading']['similarity'],
-                'feedback': result['grading']['feedback'],
-                'breakdown': result['grading'].get('breakdown', {}),
-                'breakdown_detail': result['grading'].get('breakdown_detail', {}),
-                'student_detections': result.get('student_detections', {}),
-                'reference_detections': result.get('reference_detections', {})
-            })
-            results.append({'id': sid, 'status': 'ok', 'score': result['grading']['score']})
+
+            # Nếu admin chỉ định ảnh chuẩn mới → dùng nó
+            if new_ref_path:
+                result = processor.compare_and_grade(student_path, new_ref_path)
+                best_score = result['grading']['score']
+                update_data = {
+                    'score': best_score,
+                    'similarity': result['grading']['similarity'],
+                    'feedback': result['grading']['feedback'],
+                    'breakdown': result['grading'].get('breakdown', {}),
+                    'breakdown_detail': result['grading'].get('breakdown_detail', {}),
+                    'student_detections': result.get('student_detections', {}),
+                    'reference_detections': result.get('reference_detections', {}),
+                    'reference_image_path': new_ref_path
+                }
+            else:
+                # Best-match: tìm lớp → lấy tất cả ảnh chuẩn → chọn best
+                refs = []
+                class_name = sub.get('class_name', '')
+                if class_name:
+                    all_classes = firebase_service.get_all_classes() or []
+                    for c in all_classes:
+                        if c.get('name') == class_name:
+                            refs = _collect_class_references(c)
+                            break
+
+                if not refs:
+                    # Fallback: dùng ảnh chuẩn đã lưu trong submission
+                    ref_path = sub.get('reference_image_path')
+                    if not ref_path:
+                        results.append({'id': sid, 'status': 'missing_paths'})
+                        continue
+                    refs = [{'name': os.path.basename(ref_path), 'path': ref_path}]
+
+                best_result = None
+                best_score = -1
+                best_ref = None
+                all_comparisons = []
+                for r_idx, ref in enumerate(refs):
+                    try:
+                        cmp_res = processor.compare_and_grade(student_path, ref['path'])
+                        score = int(cmp_res.get('grading', {}).get('score', 0) or 0)
+                        all_comparisons.append({
+                            'ref_index': r_idx,
+                            'ref_name': ref.get('name', f'Ảnh chuẩn {r_idx+1}'),
+                            'score': score
+                        })
+                        if score > best_score:
+                            best_score = score
+                            best_result = cmp_res
+                            best_ref = ref
+                    except Exception:
+                        pass
+
+                if best_result is None:
+                    results.append({'id': sid, 'status': 'error', 'detail': 'Không thể so sánh'})
+                    continue
+
+                update_data = {
+                    'score': best_result['grading']['score'],
+                    'similarity': best_result['grading']['similarity'],
+                    'feedback': best_result['grading']['feedback'],
+                    'breakdown': best_result['grading'].get('breakdown', {}),
+                    'breakdown_detail': best_result['grading'].get('breakdown_detail', {}),
+                    'student_detections': best_result.get('student_detections', {}),
+                    'reference_detections': best_result.get('reference_detections', {}),
+                    'reference_image_path': best_ref.get('path', ''),
+                    'reference_image_url': best_ref.get('url', ''),
+                    'matched_ref_name': best_ref.get('name', ''),
+                }
+                if len(refs) > 1:
+                    update_data['all_comparisons'] = all_comparisons
+
+            firebase_service.update_result(sid, update_data)
+            results.append({'id': sid, 'status': 'ok', 'score': best_score})
         except Exception as e:
             results.append({'id': sid, 'status': 'error', 'detail': str(e)})
     return {'results': results}
