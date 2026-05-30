@@ -49,7 +49,7 @@ pip install -r requirements.txt
 python main.py
 ```
 
-3. Truy cập `http://localhost:8080`
+1. Truy cập `http://localhost:8080`
 
 ## ☁️ Deploy trên Render (Free)
 

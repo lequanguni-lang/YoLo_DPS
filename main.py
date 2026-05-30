@@ -48,6 +48,11 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+@app.get("/health")
+async def health_check():
+    """Endpoint cho Render health check."""
+    return {"status": "ok", "timestamp": datetime.now().isoformat()}
+
 MODEL_PATH = os.path.join(BASE_DIR, "models", "best.pt")
 _processor = None
 
@@ -721,7 +726,7 @@ async def grade_batch(
 
 def _collect_class_references(cls: dict) -> list:
     """Trả về danh sách ảnh chuẩn của lớp [{name, url, path}, ...].
-    Tương thích ngược với schema cũ chỉ có reference_image_url/path."""
+    Tương thích ngược và sửa lỗi đường dẫn Windows/Linux."""
     refs = list(cls.get('reference_images') or [])
     legacy_url = cls.get('reference_image_url')
     legacy_path = cls.get('reference_image_path')
@@ -731,7 +736,28 @@ def _collect_class_references(cls: dict) -> list:
             'url': legacy_url,
             'path': legacy_path
         })
-    return refs
+    
+    # FIX: Chuyển đổi đường dẫn Windows -> Linux nếu cần
+    fixed_refs = []
+    for r in refs:
+        p = r.get('path')
+        if p:
+            # Nếu path chứa dấu backslash (\) của Windows
+            if "\\" in p:
+                filename = os.path.basename(p.replace("\\", "/"))
+            else:
+                filename = os.path.basename(p)
+            
+            # Luôn dùng đường dẫn hiện tại của server
+            current_local_path = os.path.join(UPLOAD_DIR, filename)
+            r['path'] = current_local_path
+            
+            # Log cảnh báo nếu file không tồn tại
+            if not os.path.exists(current_local_path):
+                print(f"[Warn] File not found locally: {current_local_path}")
+        fixed_refs.append(r)
+        
+    return fixed_refs
 
 
 @app.post("/grade-matrix", summary="Chấm ma trận N bài SV × M ảnh chuẩn (Best-Match)")
